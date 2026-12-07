@@ -72,3 +72,4 @@ desktop.ini
 *.bak8
 *.bak9
 *.orig
+urls.py.bak*

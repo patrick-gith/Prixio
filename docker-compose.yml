@@ -45,7 +45,7 @@ services:
       SALESBOT_MIN_SCORE: ${SALESBOT_MIN_SCORE:-0.30}
       SALESBOT_MIN_CONFIDENCE: ${SALESBOT_MIN_CONFIDENCE:-0.50}
     ports:
-      - "8001:8000"
+      - "8081:8000"
     depends_on:
       db:
         condition: service_healthy
