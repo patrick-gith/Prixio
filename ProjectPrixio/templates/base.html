@@ -796,6 +796,211 @@
     @media (max-width: 550px) {
       .hide-below-sm { display: none !important; }
     }
+
+    /* ============================================================
+       DEV CARD — Section recruteurs (photo + bio)
+       ============================================================ */
+    .dev-section {
+      max-width: 1280px;
+      width: 100%;
+      margin: 12px auto 0;
+      padding: 0 24px;
+    }
+    .dev-card {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 24px 28px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      position: relative;
+      overflow: hidden;
+      transition: box-shadow .3s var(--ease-smooth);
+    }
+    .dev-card:hover {
+      box-shadow: var(--shadow-lg);
+    }
+    .dev-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 20%; right: 20%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--brand), var(--brand-2), var(--brand-3), transparent);
+      opacity: .7;
+    }
+    .dev-card::after {
+      content: '';
+      position: absolute;
+      top: -50%; right: -10%;
+      width: 220px; height: 220px;
+      background: radial-gradient(circle, var(--brand-soft) 0%, transparent 70%);
+      border-radius: 50%;
+      pointer-events: none;
+      opacity: .6;
+    }
+    .dev-avatar {
+      position: relative;
+      flex-shrink: 0;
+      z-index: 1;
+    }
+    .dev-avatar img {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 3px solid var(--surface);
+      box-shadow: 0 0 0 2px var(--brand), 0 8px 24px -4px rgba(99, 91, 255, .4);
+      position: relative;
+      z-index: 1;
+      display: block;
+      transition: transform .3s var(--ease-spring);
+    }
+    .dev-avatar:hover img { transform: scale(1.05); }
+    .dev-avatar .status {
+      position: absolute;
+      bottom: 4px;
+      right: 4px;
+      width: 18px;
+      height: 18px;
+      background: var(--success);
+      border: 3px solid var(--surface);
+      border-radius: 50%;
+      box-shadow: 0 0 8px rgba(16, 185, 129, .5);
+      z-index: 2;
+      animation: pulseDot 2s ease-out infinite;
+    }
+    .dev-info {
+      flex: 1;
+      min-width: 0;
+      position: relative;
+      z-index: 1;
+    }
+    .dev-name {
+      margin: 0 0 4px;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -.02em;
+      background: linear-gradient(135deg, var(--brand), var(--brand-2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      color: transparent;
+    }
+    .dev-role {
+      margin: 0 0 10px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--brand);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+    .dev-bio {
+      margin: 0 0 14px;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--text-soft);
+    }
+    .dev-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+    .dev-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-size: 11.5px;
+      font-weight: 700;
+      border: 1px solid transparent;
+      transition: all .2s var(--ease-smooth);
+    }
+    .dev-badge:hover {
+      border-color: var(--brand);
+      transform: translateY(-1px);
+    }
+    .dev-badge i { font-size: 11px; }
+    .dev-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .dev-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      text-decoration: none;
+      transition: all .2s var(--ease-smooth);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+      background: transparent;
+      white-space: nowrap;
+    }
+    .dev-link:hover {
+      border-color: var(--brand);
+      color: var(--brand);
+      background: var(--brand-soft);
+      transform: translateY(-1px);
+    }
+    .dev-link i { font-size: 12px; }
+    .dev-link-primary {
+      background: linear-gradient(135deg, var(--brand), var(--brand-2));
+      color: #fff;
+      border-color: transparent;
+      box-shadow: var(--shadow-brand);
+    }
+    .dev-link-primary:hover {
+      color: #fff;
+      background: linear-gradient(135deg, var(--brand-2), var(--brand-3));
+      transform: translateY(-2px);
+      box-shadow: 0 16px 34px -10px rgba(99, 91, 255, .5);
+    }
+    .dev-link-whatsapp {
+      background: #25D366;
+      color: #fff;
+      border-color: #25D366;
+      box-shadow: 0 4px 12px -4px rgba(37, 211, 102, .4);
+    }
+    .dev-link-whatsapp:hover {
+      background: #1ebe57;
+      color: #fff;
+      border-color: #1ebe57;
+      box-shadow: 0 8px 20px -8px rgba(37, 211, 102, .6);
+    }
+    @media (max-width: 1024px) {
+      .dev-avatar img { width: 84px; height: 84px; }
+      .dev-name { font-size: 18px; }
+    }
+    @media (max-width: 768px) {
+      .dev-section { padding: 0 18px; }
+      .dev-card { flex-direction: column; text-align: center; padding: 20px 18px; gap: 16px; }
+      .dev-badges, .dev-links { justify-content: center; }
+      .dev-avatar img { width: 80px; height: 80px; }
+    }
+    @media (max-width: 550px) {
+      .dev-section { padding: 0 14px; }
+      .dev-name { font-size: 17px; }
+      .dev-bio { font-size: 13px; }
+    }
+    @media (max-width: 300px) {
+      .dev-section { padding: 0 10px; }
+      .dev-card { padding: 16px 12px; }
+      .dev-avatar img { width: 64px; height: 64px; }
+      .dev-name { font-size: 16px; }
+      .dev-badge { font-size: 10.5px; padding: 3px 8px; }
+      .dev-link { font-size: 11px; padding: 6px 10px; }
+    }
+
   </style>
   {% block extra_head %}{% endblock %}
 </head>
@@ -938,6 +1143,56 @@
 
   {% block content %}{% endblock %}
 </main>
+
+{# ========== DEV CARD — Recruteurs ========== #}
+<div class="dev-section">
+  <div class="dev-card">
+    <div class="dev-avatar">
+      
+      <img src="{% static 'img/fdp.jpg' %}" alt="Faudapgué Djouffo Patrick" loading="lazy" width="96" height="96">
+      <span class="status" title="{% trans 'Disponible pour missions' %}"></span>
+    </div>
+    <div class="dev-info">
+      <h3 class="dev-name">Faudapgué Djouffo Patrick</h3>
+      <p class="dev-role">{% trans "Développeur Full Stack · Django &amp; React" %}</p>
+      <p class="dev-bio">
+        {% trans "Passionné par la création d'applications web scalables et l'IA appliquée. J'ai conçu et développé Prixio de A à Z : architecture, UI/UX, backend Django, intégration des APIs, moteur de matching IA et automatisations." %}
+      </p>
+      <div class="dev-badges">
+        <span class="dev-badge"><i class="fab fa-python"></i> Python</span>
+                <span class="dev-badge"><i class="fab fa-react"></i> React</span>
+                <span class="dev-badge"><i class="fas fa-server"></i> Django</span>
+                <span class="dev-badge"><i class="fas fa-database"></i> PostgreSQL</span>
+                <span class="dev-badge"><i class="fas fa-robot"></i> IA / OCR</span>
+                <span class="dev-badge"><i class="fab fa-docker"></i> Docker</span>
+                 <span class="dev-badge"><i class="fab fa-js"></i> JavaScript</span>
+                <span class="dev-badge"><i class="fab fa-node"></i> Node.js</span>
+                <span class="dev-badge"><i class="fas fa-robot"></i> TensorFlow</span>
+                <span class="dev-badge"><i class="fab fa-aws"></i> AWS</span>
+                <span class="dev-badge"><i class="fab fa-git-alt"></i> Git, GitHub Action</span>
+                <span class="dev-badge"><i class="fab fa-html5"></i> HTML5</span>
+                <span class="dev-badge"><i class="fab fa-css3-alt"></i> CSS3</span>
+      </div>
+      <div class="dev-links">
+        <a href="https://wa.me/237691727758?text=Bonjour%20Patrick%2C%20je%20vous%20contacte%20au%20sujet%20de%20Prixio" 
+           class="dev-link dev-link-whatsapp" 
+           target="_blank" 
+           rel="noopener noreferrer">
+          <i class="fab fa-whatsapp"></i> WhatsApp
+        </a>
+        <a href="mailto:faudap67@gmail.com" class="dev-link dev-link-primary">
+          <i class="fas fa-envelope"></i> faudap67@gmail.com
+        </a>
+        <a href="https://github.com/patrick-gith" class="dev-link" target="_blank" rel="noopener noreferrer">
+          <i class="fab fa-github"></i> GitHub
+        </a>
+        <a href="https://www.linkedin.com/in/patrick-faudapgue-djouffo-3345aa36b" class="dev-link" target="_blank" rel="noopener noreferrer">
+          <i class="fab fa-linkedin"></i> LinkedIn
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
 
 <footer class="p-footer">
   <div class="footer-inner">

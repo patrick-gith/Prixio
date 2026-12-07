@@ -11,7 +11,8 @@ Class-based views
     1. Add an import:  from other_app.views import Home
     2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
 Including another URLconf
-    1. Import the include() function: from django.urls import include, path
+    1. Import the include() function: from django.urls import include, path, re_path
+from django.contrib.staticfiles.views import serve as staticfiles_serve
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 """
@@ -24,7 +25,8 @@ from django.conf import settings
 from django.conf.urls.i18n import i18n_patterns
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
+from django.contrib.staticfiles.views import serve as staticfiles_serve
 from django.views.i18n import set_language
 
 from PrixioApp.views import register  # ajout
@@ -51,3 +53,7 @@ urlpatterns += i18n_patterns(
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    # Serving /static/ EXPLICITE (indispensable avec gunicorn)
+    urlpatterns += [
+        re_path(r'^static/(?P<path>.*)$', staticfiles_serve, {'insecure': True}),
+    ]
