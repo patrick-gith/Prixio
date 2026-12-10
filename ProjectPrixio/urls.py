@@ -48,6 +48,7 @@ urlpatterns += i18n_patterns(
     path("", include(("PrixioApp.urls", "PrixioApp"), namespace="PrixioApp")),
     path("", include(("CatalogApp.urls", "CatalogApp"), namespace="CatalogApp")),
     path("bot/", include(("SalesBotApp.urls", "SalesBotApp"), namespace="SalesBotApp")),
+    path("omni/", include(("OmniScopeApp.urls", "OmniScopeApp"), namespace="OmniScopeApp")),
     prefix_default_language=False,
 )
 

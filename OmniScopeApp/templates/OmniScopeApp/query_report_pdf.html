@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<style>
+@page { size: A4; margin: 18mm 14mm; }
+body { font-family: 'Helvetica', 'Arial', sans-serif; font-size: 10.5pt; color: #0a0e27; }
+h1 { font-size: 18pt; margin: 0 0 4pt; }
+h2 { font-size: 13pt; margin: 14pt 0 6pt; border-bottom: 1.5pt solid #635bff; padding-bottom: 3pt; }
+h3 { font-size: 11pt; margin: 10pt 0 4pt; }
+.meta { font-size: 9pt; color: #67758a; margin-bottom: 12pt; }
+.finding { border-left: 3pt solid #635bff; padding: 6pt 10pt; margin-bottom: 10pt; background: #f6f9fc; }
+.scores { font-size: 8.5pt; color: #4a5578; margin-top: 2pt; }
+.badge { display: inline-block; padding: 1pt 6pt; border-radius: 8pt; font-size: 8pt; font-weight: 700; margin-right: 3pt; }
+.high { background: #d1fae5; color: #065f46; }
+.mid { background: #fef3c7; color: #92400e; }
+.low { background: #fee2e2; color: #991b1b; }
+.src { font-size: 8.5pt; color: #4a5578; word-break: break-all; }
+.conflict { border-left: 3pt solid #ef4444; padding: 4pt 10pt; margin-bottom: 6pt; background: #fef2f2; }
+table { width: 100%; border-collapse: collapse; font-size: 9pt; margin-top: 6pt; }
+th, td { border-bottom: 0.5pt solid #e6ebf1; padding: 4pt 6pt; text-align: left; }
+</style></head>
+<body>
+<h1>Rapport OmniScope</h1>
+<div class="meta">
+  {{ query.raw_input }}<br>
+  {{ query.created_at }} · Statut : {{ query.get_status_display }}
+</div>
+
+{% if synthesis %}
+<h2>Synthèse</h2>
+<p>{{ synthesis|linebreaksbr }}</p>
+{% endif %}
+
+<h2>Résultats ({{ findings|length }})</h2>
+{% for f in findings %}
+  <div class="finding">
+    <h3>{{ f.title }}</h3>
+    <span class="badge {% if f.confidence == 'high' %}high{% elif f.confidence == 'medium' %}mid{% else %}low{% endif %}">{{ f.get_confidence_display }}</span>
+    <span class="scores">Pertinence {{ f.relevance_score|floatformat:0 }} · Fiabilité {{ f.reliability_score|floatformat:0 }} · Dispo {{ f.availability_score|floatformat:0 }}</span>
+    <p>{{ f.summary|truncatechars:400 }}</p>
+    <div class="src">
+      {% for s in f.sources.all|slice:":3" %}→ {{ s.url }}<br>{% endfor %}
+    </div>
+  </div>
+{% empty %}
+  <p>Aucun résultat.</p>
+{% endfor %}
+
+{% if conflicts %}
+<h2>Conflits détectés ({{ conflicts|length }})</h2>
+{% for fa in conflicts %}
+  <div class="conflict">
+    <strong>{{ fa.entity }}.{{ fa.attribute }}</strong> = {{ fa.value }}
+    <span class="scores">(confiance {{ fa.confidence|floatformat:2 }})</span>
+  </div>
+{% endfor %}
+{% endif %}
+
+{% if facts %}
+<h2>Faits extraits ({{ facts|length }})</h2>
+<table>
+  <thead><tr><th>Entité</th><th>Attribut</th><th>Valeur</th><th>Confiance</th></tr></thead>
+  <tbody>
+  {% for fa in facts|slice:":100" %}
+    <tr><td>{{ fa.entity|truncatechars:30 }}</td><td>{{ fa.attribute|truncatechars:20 }}</td><td>{{ fa.value|truncatechars:60 }}</td><td>{{ fa.confidence|floatformat:2 }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+</body></html>

@@ -1,0 +1,275 @@
+import hashlib
+import logging
+from urllib.parse import urlparse
+
+from celery import shared_task
+from django.utils import timezone
+
+from .engines import get_engine
+from .models import (
+    DomainKnowledge, Finding, SearchQuery, SourceRecord, SubTask,
+)
+from .routing import decide, parse_intent
+
+logger = logging.getLogger(__name__)
+
+
+@shared_task(bind=True, max_retries=2, queue="collect")
+def run_search(self, query_id):
+    try:
+        query = SearchQuery.objects.get(pk=query_id)
+    except SearchQuery.DoesNotExist:
+        logger.error("SearchQuery %s introuvable", query_id)
+        return
+
+    query.status = "running"
+    query.started_at = timezone.now()
+    query.save(update_fields=["status", "started_at"])
+
+    try:
+        intent = parse_intent(query.raw_input, query.criteria)
+        query.parsed_intent = {
+            "kind": intent.kind, "target": intent.target,
+            "keywords": intent.keywords, "is_ai_oriented": intent.is_ai_oriented,
+        }
+        decisions = decide(intent, query.criteria)
+        query.strategy = {
+            "decisions": [
+                {"engine": d.engine, "target": d.target,
+                 "reason": d.reason, "params": d.params}
+                for d in decisions
+            ]
+        }
+        query.save(update_fields=["parsed_intent", "strategy"])
+
+        for d in decisions:
+            st = SubTask.objects.create(
+                query=query, engine=d.engine, target=d.target, params=d.params,
+            )
+            run_subtask.delay(str(st.pk))
+
+        aggregate_findings.apply_async(args=[str(query.pk)], countdown=20)
+    except Exception as e:
+        logger.exception("Erreur run_search")
+        query.status = "failed"
+        query.error_message = str(e)
+        query.finished_at = timezone.now()
+        query.save(update_fields=["status", "error_message", "finished_at"])
+
+
+@shared_task(bind=True, max_retries=1, queue="batch")
+def run_subtask(self, subtask_id):
+    try:
+        st = SubTask.objects.get(pk=subtask_id)
+    except SubTask.DoesNotExist:
+        return
+    st.status = "running"
+    st.save(update_fields=["status"])
+
+    try:
+        engine = get_engine(st.engine)
+        budget = (st.query.criteria or {}).get("max_cost_ms")
+        result = engine.run_with_budget(st.target, st.params, max_cost_ms=budget)
+
+        st.cost_ms = result.cost_ms
+        st.status = result.status if result.status in dict(SubTask.STATUS_CHOICES) else "failed"
+        st.finished_at = timezone.now()
+        if result.error:
+            st.error_message = str(result.error)[:2000]
+        st.save()
+
+        if result.content:
+            h = hashlib.sha256(
+                result.content.encode("utf-8", errors="ignore")
+            ).hexdigest()
+            content_for_db = result.content[:500_000]
+            raw_ref = ""
+            # B7 : si > 100 KB, upload S3, garde la clé
+            if len(content_for_db) > 100_000:
+                try:
+                    from .storage import store_content
+                    raw_ref = store_content(h, content_for_db)
+                    if raw_ref:
+                        content_for_db = ""
+                except Exception:
+                    pass
+            rec = SourceRecord.objects.create(
+                subtask=st, url=result.url or st.target,
+                title=(result.title or "")[:500],
+                content_hash=h,
+                raw_content=content_for_db,
+                raw_ref=raw_ref,
+                format=result.format,
+                engine_used=result.engine or st.engine,
+                metadata=result.metadata or {},
+            )
+            # P1 : enrichissement (tableaux, JSON-LD, OG, images)
+            try:
+                from .enrichment import enrich_record
+                enrich_record(rec)
+            except Exception as e:
+                logger.info("enrich_record skipped: %s", e)
+            # P1 : extraction de faits
+            try:
+                extract_entities_and_facts.delay(str(rec.pk))
+            except Exception:
+                pass
+        _update_domain_knowledge(st, result)
+    except Exception as e:
+        logger.exception("Erreur subtask %s", subtask_id)
+        st.status = "failed"
+        st.error_message = str(e)[:2000]
+        st.finished_at = timezone.now()
+        st.save()
+
+
+def _update_domain_knowledge(subtask, result):
+    try:
+        domain = urlparse(subtask.target).netloc
+    except Exception:
+        domain = ""
+    if not domain:
+        return
+    dk, _ = DomainKnowledge.objects.get_or_create(domain=domain)
+    rate = dict(dk.engine_success_rate or {})
+    entry = dict(rate.get(subtask.engine) or {"ok": 0, "total": 0})
+    entry["total"] += 1
+    if result.status == "success":
+        entry["ok"] += 1
+    rate[subtask.engine] = entry
+    dk.engine_success_rate = rate
+    cost = dict(dk.avg_cost or {})
+    prev = cost.get(subtask.engine, result.cost_ms)
+    cost[subtask.engine] = int(prev * 0.7 + result.cost_ms * 0.3)
+    dk.avg_cost = cost
+    if result.status == "blocked":
+        dk.protected_score = min(1.0, dk.protected_score + 0.15)
+        dk.last_blocked_at = timezone.now()
+    elif result.status == "success" and subtask.engine == "stealth":
+        dk.protected_score = max(0.0, dk.protected_score - 0.05)
+    dk.save()
+
+
+@shared_task(queue="collect")
+def aggregate_findings(query_id):
+    try:
+        query = SearchQuery.objects.get(pk=query_id)
+    except SearchQuery.DoesNotExist:
+        return
+    if query.status not in ("running", "partial"):
+        return
+    subtasks = query.subtasks.all()
+    if subtasks.filter(status__in=["pending", "running"]).exists():
+        aggregate_findings.apply_async(args=[query_id], countdown=15)
+        return
+
+    # Dédup hash + fuzzy dedup sur titres
+    seen, kept = set(), []
+    for st in subtasks.filter(status="success"):
+        for rec in st.records.all():
+            if rec.content_hash in seen:
+                continue
+            seen.add(rec.content_hash)
+            kept.append(rec)
+
+    # Dédup sémantique sur titres via RapidFuzz
+    try:
+        from rapidfuzz import fuzz
+        unique = []
+        for rec in kept:
+            t = (rec.title or "").strip().lower()
+            if not t:
+                unique.append(rec)
+                continue
+            dup = False
+            for u in unique:
+                if fuzz.ratio(t, (u.title or "").lower()) >= 92:
+                    dup = True
+                    break
+            if not dup:
+                unique.append(rec)
+        kept = unique
+    except ImportError:
+        pass
+
+    existing_titles = set()
+    keywords = (query.parsed_intent or {}).get("keywords") or []
+    for rec in kept:
+        title = (rec.title or rec.url or "Résultat")[:200]
+        if title in existing_titles:
+            continue
+        existing_titles.add(title)
+        text_lower = (rec.raw_content or "").lower()
+        matches = sum(1 for kw in keywords if kw in text_lower)
+        relevance = min(100.0, 40.0 + matches * 10.0) if keywords else 60.0
+        reliability = min(100.0, 40.0 + len(rec.raw_content or "") / 2000.0)
+        availability = 100.0 if rec.raw_content else 50.0
+        confidence = (
+            "high" if relevance >= 80 and reliability >= 80
+            else "medium" if relevance >= 60 else "low"
+        )
+        f = Finding.objects.create(
+            query=query, title=title,
+            summary=(rec.raw_content or "")[:500],
+            relevance_score=round(relevance, 1),
+            reliability_score=round(reliability, 1),
+            availability_score=round(availability, 1),
+            confidence=confidence,
+        )
+        f.sources.add(rec)
+
+    statuses = set(subtasks.values_list("status", flat=True))
+    if statuses == {"success"}:
+        query.status = "done"
+    elif "success" in statuses:
+        query.status = "partial"
+    else:
+        query.status = "failed"
+    query.finished_at = timezone.now()
+    query.save(update_fields=["status", "finished_at"])
+
+    # P1 + B2 + B3 : rescoring, fusion, catégorisation, conflits
+    try:
+        from .analysis import (
+            categorize_finding, detect_conflicts, fuse_facts,
+            mark_conflicting_findings, rescore_findings,
+        )
+        detect_conflicts(query)
+        rescore_findings(query)
+        fuse_facts(query)
+        mark_conflicting_findings(query)
+        for f in query.findings.all():
+            categorize_finding(f)
+    except Exception as e:
+        logger.info("post-processing skipped: %s", e)
+
+    try:
+        synthesize_findings.delay(str(query.pk))
+    except Exception:
+        pass
+
+
+@shared_task(bind=True, max_retries=2, queue="rag")
+def extract_entities_and_facts(self, source_record_id):
+    from .analysis import extract_facts_from_record
+    try:
+        rec = SourceRecord.objects.get(pk=source_record_id)
+    except SourceRecord.DoesNotExist:
+        return
+    try:
+        extract_facts_from_record(rec)
+    except Exception as e:
+        logger.exception("Erreur extract_facts %s", source_record_id)
+
+
+@shared_task(queue="rag")
+def synthesize_findings(query_id):
+    from .analysis import summarize_query
+    try:
+        q = SearchQuery.objects.get(pk=query_id)
+    except SearchQuery.DoesNotExist:
+        return
+    try:
+        summarize_query(q)
+    except Exception as e:
+        logger.exception("Erreur synthesis %s", query_id)
