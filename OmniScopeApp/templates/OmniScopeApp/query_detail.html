@@ -1,0 +1,414 @@
+{% extends "base.html" %}
+{% load i18n humanize %}
+{% block head_title %}OmniScope · {{ query.raw_input|truncatechars:50 }}{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+<style>
+.kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-bottom:20px; }
+.kpi { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; }
+.kpi .v { font-size:26px; font-weight:800; letter-spacing:-.02em; }
+.kpi .l { font-size:11px; color:var(--muted); text-transform:uppercase; font-weight:700; letter-spacing:.05em; margin-top:2px; }
+.charts-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-bottom:20px; }
+.chart-card { padding:16px; }
+.chart-card canvas { max-height:220px; }
+.tabs { display:flex; gap:4px; margin-bottom:14px; border-bottom:1px solid var(--border); overflow-x:auto; }
+.tab { background:transparent; border:0; padding:10px 14px; font-weight:700; font-size:13px; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; }
+.tab.active { color:var(--brand); border-color:var(--brand); }
+.filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+.filters select, .filters input { padding:8px 12px; border:1px solid var(--border); border-radius:9px; font-size:13px; background:var(--surface); color:var(--text); }
+.conflict-card { border-left:3px solid var(--danger); padding-left:12px; margin-bottom:10px; }
+.fact-row { display:flex; gap:8px; padding:6px 0; border-bottom:1px dashed var(--border); font-size:13px; }
+.fact-row .e { font-weight:700; min-width:120px; }
+.fact-row .a { color:var(--muted); min-width:100px; }
+.side-panel { position:fixed; right:0; top:var(--header-height); bottom:0; width:420px; max-width:100%; background:var(--surface); border-left:1px solid var(--border); padding:20px; overflow-y:auto; transform:translateX(100%); transition:transform .3s var(--ease-smooth); z-index:50; box-shadow:-12px 0 32px rgba(0,0,0,.1); }
+.side-panel.open { transform:translateX(0); }
+.hidden { display:none !important; }
+.compare-bar { background:var(--brand-soft); padding:10px 16px; border-radius:12px; margin-bottom:14px; display:none; align-items:center; gap:12px; }
+.compare-bar.active { display:flex; }
+.compare-bar button { background:var(--brand); color:white; border:0; padding:6px 12px; border-radius:8px; cursor:pointer; font-weight:700; font-size:12px; }
+.pagination { display:flex; gap:6px; justify-content:center; margin-top:16px; }
+.pagination button { padding:6px 10px; border-radius:6px; border:1px solid var(--border); background:var(--surface); cursor:pointer; }
+.pagination button.active { background:var(--brand); color:white; border-color:var(--brand); }
+@media (max-width:768px) { .side-panel { width:100%; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="anim-fade-up">
+  <!-- Header -->
+  <div class="row-between" style="margin-bottom:18px;">
+    <div style="min-width:0;">
+      <a href="{% url 'OmniScopeApp:search_home' %}" class="text-muted" style="font-size:13px;text-decoration:none;">
+        <i class="fas fa-arrow-left"></i> Nouvelle recherche
+      </a>
+      <h1 style="font-size:22px;font-weight:800;margin:6px 0 0;" class="clamp-2">{{ query.raw_input }}</h1>
+      <div class="text-muted" style="font-size:12px;margin-top:4px;">
+        {{ query.created_at|date:"d/m/Y H:i" }} · {{ query.get_status_display }}
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <a href="?format=json" class="btn btn-secondary btn-sm"><i class="fas fa-file-code"></i> JSON</a>
+      <a href="?format=csv" class="btn btn-secondary btn-sm"><i class="fas fa-file-csv"></i> CSV</a>
+      <a href="?format=md" class="btn btn-secondary btn-sm"><i class="fas fa-file-lines"></i> MD</a>
+      <a href="?format=pdf" class="btn btn-primary btn-sm"><i class="fas fa-file-pdf"></i> PDF</a>
+    </div>
+  </div>
+
+  <!-- KPI cards -->
+  <div class="kpi-grid">
+    <div class="kpi"><div class="v">{{ kpis.findings }}</div><div class="l">Findings</div></div>
+    <div class="kpi"><div class="v" style="color:{% if kpis.conflicts %}var(--danger){% else %}var(--success){% endif %};">{{ kpis.conflicts }}</div><div class="l">Conflits</div></div>
+    <div class="kpi"><div class="v">{{ kpis.facts }}</div><div class="l">Faits</div></div>
+    <div class="kpi"><div class="v">{{ kpis.coverage }}%</div><div class="l">Couverture</div></div>
+  </div>
+
+  <!-- Synthèse -->
+  {% if synthesis %}
+    <div class="card" style="margin-bottom:20px;padding:18px;">
+      <div class="text-muted" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">
+        <i class="fas fa-wand-magic-sparkles"></i> Synthèse
+      </div>
+      <div style="font-size:14px;line-height:1.6;">{{ synthesis|linebreaksbr }}</div>
+    </div>
+  {% endif %}
+
+  <!-- Charts -->
+  {% if findings %}
+    <div class="charts-grid">
+      <div class="card chart-card">
+        <div class="text-muted" style="font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:10px;">Répartition par source</div>
+        <canvas id="chartSource"></canvas>
+      </div>
+      <div class="card chart-card">
+        <div class="text-muted" style="font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:10px;">Distribution des scores</div>
+        <canvas id="chartScore"></canvas>
+      </div>
+    </div>
+  {% endif %}
+
+  <!-- Tabs -->
+  <div class="tabs">
+    <button class="tab active" data-tab="all">Tout ({{ findings|length }})</button>
+    <button class="tab" data-tab="source">Par source</button>
+    <button class="tab" data-tab="score">Par score</button>
+    {% if conflicts %}<button class="tab" data-tab="conflicts">Conflits ({{ conflicts|length }})</button>{% endif %}
+    {% if facts %}<button class="tab" data-tab="facts">Faits ({{ facts|length }})</button>{% endif %}
+    <button class="tab" data-tab="coverage">Couverture</button>
+  </div>
+
+  <!-- Filtres -->
+  <div class="filters">
+    <select id="fConfidence">
+      <option value="">Toutes confidences</option>
+      <option value="high">Haute</option>
+      <option value="medium">Moyenne</option>
+      <option value="low">Basse</option>
+    </select>
+    <select id="fReliability">
+      <option value="">Toute fiabilité</option>
+      <option value="80">≥ 80</option>
+      <option value="60">≥ 60</option>
+      <option value="40">≥ 40</option>
+    </select>
+    <input type="text" id="fSearch" placeholder="Rechercher dans les titres..." style="flex:1;min-width:180px;">
+  </div>
+
+  <!-- Compare bar -->
+  <div class="compare-bar" id="compareBar">
+    <span id="compareCount">0</span> résultat(s) sélectionné(s) pour comparaison
+    <button onclick="window.omniCompare()">Comparer côte-à-côte</button>
+    <button onclick="window.omniClearCompare()" style="background:var(--muted);">Effacer</button>
+  </div>
+
+  <!-- Panel : TOUT -->
+  <div id="tab-all" class="tab-panel">
+    {% for f in findings %}
+      <div class="card finding-card" data-confidence="{{ f.confidence }}"
+           data-reliability="{{ f.reliability_score|floatformat:0 }}"
+           data-title="{{ f.title|lower }}" style="margin-bottom:10px;">
+        <div class="row-between" style="margin-bottom:8px;">
+          <div style="display:flex;gap:10px;align-items:center;flex:1;min-width:0;">
+            <input type="checkbox" class="compare-check" data-id="{{ f.pk }}" style="width:18px;height:18px;">
+            <div class="score-ring" data-score="{{ f.relevance_score|floatformat:0 }}" style="width:52px;height:52px;">
+              <svg viewBox="0 0 68 68" style="width:52px;height:52px;"><circle class="track" cx="34" cy="34" r="30"></circle><circle class="fill" cx="34" cy="34" r="30"></circle></svg>
+              <span class="value" style="font-size:14px;">{{ f.relevance_score|floatformat:0 }}</span>
+            </div>
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:14.5px;" class="truncate">{{ f.title }}</div>
+              <div class="text-muted" style="font-size:11.5px;">
+                Fiab. {{ f.reliability_score|floatformat:0 }} · Dispo {{ f.availability_score|floatformat:0 }}
+              </div>
+            </div>
+          </div>
+          <span class="badge badge-{{ f.confidence_color }}">{{ f.get_confidence_display }}</span>
+        </div>
+        {% if f.summary %}
+          <p style="margin:6px 0;font-size:13px;color:var(--text-soft);" class="clamp-2">{{ f.summary }}</p>
+        {% endif %}
+        <div style="margin-top:8px;font-size:12px;display:flex;gap:4px;flex-wrap:wrap;">
+          {% for s in f.sources.all|slice:":3" %}
+            <a href="{{ s.url }}" target="_blank" rel="noopener" class="badge badge-primary" style="text-decoration:none;">
+              <i class="fas fa-link"></i> {{ s.title|default:s.url|truncatechars:30 }}
+            </a>
+          {% endfor %}
+        </div>
+        <button onclick='window.omniOpenDetail("{{ f.pk }}")' class="btn btn-secondary btn-sm" style="margin-top:8px;">
+          <i class="fas fa-eye"></i> Détail
+        </button>
+      </div>
+    {% empty %}
+      <div class="card" style="text-align:center;padding:32px;color:var(--muted);">
+        <i class="fas fa-hourglass-half" style="font-size:22px;margin-bottom:10px;"></i>
+        <div>Analyse en cours… Les résultats apparaîtront automatiquement.</div>
+      </div>
+    {% endfor %}
+  </div>
+
+  <!-- Panel : par source -->
+  <div id="tab-source" class="tab-panel hidden">
+    {% regroup findings by sources.first as grouped %}
+    {% for group in grouped %}
+      {% if group.grouper %}
+        <div class="card" style="margin-bottom:12px;">
+          <div style="font-weight:700;margin-bottom:8px;">{{ group.grouper.url|truncatechars:80 }}</div>
+          <div style="font-size:12px;color:var(--muted);">{{ group.list|length }} finding(s)</div>
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+
+  <!-- Panel : par score -->
+  <div id="tab-score" class="tab-panel hidden">
+    {% for f in findings|dictsortreversed:"relevance_score" %}
+      <div class="card" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+        <div style="min-width:0;">
+          <div style="font-weight:700;font-size:13.5px;" class="truncate">{{ f.title }}</div>
+        </div>
+        <span class="badge badge-primary">Pert. {{ f.relevance_score|floatformat:0 }}</span>
+      </div>
+    {% endfor %}
+  </div>
+
+  <!-- Panel : conflits -->
+  {% if conflicts %}
+  <div id="tab-conflicts" class="tab-panel hidden">
+    {% regroup conflicts by conflict_group as groups %}
+    {% for group in groups %}
+      <div class="card" style="margin-bottom:12px;">
+        <div class="text-muted" style="font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:8px;">{{ group.grouper }}</div>
+        {% for fa in group.list %}
+          <div class="conflict-card">
+            <div style="font-weight:700;font-size:13px;">{{ fa.value }}</div>
+            <div class="text-muted" style="font-size:11px;">confiance {{ fa.confidence|floatformat:2 }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- Panel : faits -->
+  {% if facts %}
+  <div id="tab-facts" class="tab-panel hidden">
+    <div class="card" style="padding:0;">
+      {% for fa in facts|slice:":100" %}
+        <div class="fact-row" style="padding:8px 16px;">
+          <span class="e">{{ fa.entity|truncatechars:25 }}</span>
+          <span class="a">{{ fa.attribute|truncatechars:20 }}</span>
+          <span style="flex:1;">{{ fa.value|truncatechars:60 }}</span>
+          {% if fa.is_conflict %}<span class="badge badge-danger">conflit</span>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Panel : couverture -->
+  <div id="tab-coverage" class="tab-panel hidden">
+    <div class="card">
+      <h3 style="font-size:14px;font-weight:800;margin:0 0 10px;">Couverture & limites</h3>
+      {% if coverage.blocked %}
+        <div style="margin-bottom:12px;">
+          <div class="text-muted" style="font-size:11px;text-transform:uppercase;font-weight:700;">Bloquées ({{ coverage.blocked|length }})</div>
+          {% for s in coverage.blocked %}
+            <div class="fact-row"><span class="e">{{ s.engine }}</span><span style="flex:1;">{{ s.target|truncatechars:60 }}</span></div>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% if coverage.failed %}
+        <div style="margin-bottom:12px;">
+          <div class="text-muted" style="font-size:11px;text-transform:uppercase;font-weight:700;">Échecs ({{ coverage.failed|length }})</div>
+          {% for s in coverage.failed %}
+            <div class="fact-row"><span class="e">{{ s.engine }}</span><span style="flex:1;">{{ s.target|truncatechars:60 }}</span></div>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% if not coverage.blocked and not coverage.failed %}
+        <div class="text-muted" style="font-size:13px;">Aucune limite détectée.</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Side panel -->
+  <div class="side-panel" id="sidePanel">
+    <div class="row-between" style="margin-bottom:16px;">
+      <h3 style="font-size:16px;font-weight:800;margin:0;">Détail</h3>
+      <button onclick="document.getElementById('sidePanel').classList.remove('open')" class="btn btn-secondary btn-sm"><i class="fas fa-times"></i></button>
+    </div>
+    <div id="sidePanelBody"></div>
+  </div>
+</div>
+
+<script>
+(function() {
+  // ── Tabs ──
+  document.querySelectorAll('.tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      const target = document.getElementById('tab-' + btn.dataset.tab);
+      if (target) target.classList.remove('hidden');
+    });
+  });
+
+  // ── Filtres ──
+  const fConf = document.getElementById('fConfidence');
+  const fRel = document.getElementById('fReliability');
+  const fSearch = document.getElementById('fSearch');
+  function applyFilters() {
+    const c = fConf.value, r = parseInt(fRel.value || '0', 10);
+    const q = (fSearch.value || '').toLowerCase();
+    document.querySelectorAll('.finding-card').forEach(card => {
+      let ok = true;
+      if (c && card.dataset.confidence !== c) ok = false;
+      if (r && parseInt(card.dataset.reliability || '0', 10) < r) ok = false;
+      if (q && !card.dataset.title.includes(q)) ok = false;
+      card.style.display = ok ? '' : 'none';
+    });
+  }
+  [fConf, fRel, fSearch].forEach(el => el && el.addEventListener('input', applyFilters));
+
+  // ── Compare ──
+  let compareIds = [];
+  document.querySelectorAll('.compare-check').forEach(cb => {
+    cb.addEventListener('change', () => {
+      if (cb.checked) compareIds.push(cb.dataset.id);
+      else compareIds = compareIds.filter(id => id !== cb.dataset.id);
+      updateCompareBar();
+    });
+  });
+  function updateCompareBar() {
+    const bar = document.getElementById('compareBar');
+    const cnt = document.getElementById('compareCount');
+    if (compareIds.length >= 2) { bar.classList.add('active'); cnt.textContent = compareIds.length; }
+    else bar.classList.remove('active');
+  }
+  window.omniClearCompare = function() {
+    compareIds = [];
+    document.querySelectorAll('.compare-check').forEach(cb => cb.checked = false);
+    updateCompareBar();
+  };
+  window.omniCompare = function() {
+    if (compareIds.length < 2) return;
+    const ids = compareIds.slice(0, 5);
+    fetch(`/omni/query/{{ query.pk }}/findings/`)
+      .then(r => r.json())
+      .then(data => {
+        const selected = data.findings.filter(f => ids.includes(f.id));
+        const body = document.getElementById('sidePanelBody');
+        body.innerHTML = '<h4 style="margin-bottom:12px;">Comparaison</h4>' +
+          '<div style="display:grid;gap:10px;">' +
+          selected.map(f => `
+            <div class="card" style="padding:12px;">
+              <div style="font-weight:700;margin-bottom:6px;">${f.title}</div>
+              <div class="text-muted" style="font-size:11px;">Pert. ${Math.round(f.relevance)} · Fiab. ${Math.round(f.reliability)} · Dispo ${Math.round(f.availability)}</div>
+              <div style="margin-top:6px;font-size:12px;">${(f.summary || '').slice(0, 200)}</div>
+            </div>
+          `).join('') + '</div>';
+        document.getElementById('sidePanel').classList.add('open');
+      });
+  };
+
+  // ── Detail side panel ──
+  window.omniOpenDetail = function(id) {
+    fetch(`/omni/query/{{ query.pk }}/findings/`)
+      .then(r => r.json())
+      .then(data => {
+        const f = data.findings.find(x => x.id === id);
+        if (!f) return;
+        document.getElementById('sidePanelBody').innerHTML = `
+          <div style="font-weight:800;font-size:15px;margin-bottom:8px;">${f.title}</div>
+          <div style="display:flex;gap:6px;margin-bottom:12px;">
+            <span class="badge badge-${f.confidence_color}">${f.confidence}</span>
+            <span class="badge badge-primary">Pert. ${Math.round(f.relevance)}</span>
+            <span class="badge badge-primary">Fiab. ${Math.round(f.reliability)}</span>
+          </div>
+          <div style="font-size:13px;line-height:1.5;margin-bottom:16px;">${f.summary || ''}</div>
+          <div class="text-muted" style="font-size:11px;text-transform:uppercase;font-weight:700;margin-bottom:6px;">Sources</div>
+          ${(f.sources || []).map(s => `<a href="${s.url}" target="_blank" rel="noopener" class="badge badge-primary" style="text-decoration:none;margin:2px;"><i class="fas fa-link"></i> ${s.title || s.url}</a>`).join('')}
+        `;
+        document.getElementById('sidePanel').classList.add('open');
+      });
+  };
+
+  // ── Charts ──
+  const chartData = {{ chart_data|safe }};
+  if (window.Chart) {
+    const src = document.getElementById('chartSource');
+    if (src && chartData.by_source) {
+      new Chart(src, {
+        type: 'doughnut',
+        data: {
+          labels: Object.keys(chartData.by_source),
+          datasets: [{ data: Object.values(chartData.by_source),
+                       backgroundColor: ['#635bff','#8b5cf6','#ec4899','#10b981','#f59e0b','#3b82f6','#ef4444','#14b8a6'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } } }
+      });
+    }
+    const score = document.getElementById('chartScore');
+    if (score && chartData.score_buckets) {
+      new Chart(score, {
+        type: 'bar',
+        data: {
+          labels: ['Haute (≥75)', 'Moyenne (50-74)', 'Basse (<50)'],
+          datasets: [{ label: 'Findings', data: [chartData.score_buckets.high, chartData.score_buckets.mid, chartData.score_buckets.low],
+                       backgroundColor: ['#10b981','#f59e0b','#ef4444'], borderRadius: 6 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+      });
+    }
+  }
+
+  // ── Score rings ──
+  document.querySelectorAll('.score-ring[data-score]').forEach(ring => {
+    const s = Math.max(0, Math.min(100, parseFloat(ring.dataset.score || '0')));
+    const fill = ring.querySelector('.fill');
+    if (!fill) return;
+    const C = 2 * Math.PI * 30;
+    fill.style.strokeDasharray = C;
+    fill.style.strokeDashoffset = C;
+    if (s >= 80) fill.classList.add('high');
+    else if (s >= 60) fill.classList.add('mid');
+    else fill.classList.add('low');
+    setTimeout(() => { fill.style.strokeDashoffset = C - (s / 100) * C; }, 100);
+  });
+
+  // ── Preset auto-fill (dans search_home.html, mais ajouté ici pour sécurité) ──
+  const presetSelect = document.getElementById('id_preset_question');
+  if (presetSelect) {
+    presetSelect.addEventListener('change', () => {
+      if (!presetSelect.value) return;
+      fetch(`/omni/preset/${presetSelect.value}/`)
+        .then(r => r.json())
+        .then(d => {
+          const raw = document.getElementById('id_raw_input');
+          if (raw && d.prompt_template) raw.value = d.prompt_template;
+        });
+    });
+  }
+})();
+</script>
+{% endblock %}

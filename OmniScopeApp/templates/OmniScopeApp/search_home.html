@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block head_title %}OmniScope · Recherche universelle
+<script id="preset-autofill">
+document.addEventListener('DOMContentLoaded', function () {
+  const sel = document.getElementById('id_preset_question');
+  if (!sel) return;
+  sel.addEventListener('change', function () {
+    if (!this.value) return;
+    fetch('/omni/preset/' + this.value + '/')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (!d) return;
+        const raw = document.getElementById('id_raw_input');
+        if (raw && d.prompt_template) raw.value = d.prompt_template;
+        if (d.default_criteria && typeof d.default_criteria === 'object') {
+          for (const [k, v] of Object.entries(d.default_criteria)) {
+            const el = document.getElementById('id_' + k);
+            if (el && v !== null && v !== undefined) {
+              if (el.type === 'checkbox') el.checked = !!v;
+              else el.value = v;
+            }
+          }
+        }
+      })
+      .catch(() => {});
+  });
+});
+</script>
+{% endblock %}
+
+{% block content %}
+<div class="anim-fade-up">
+  <div class="section-eyebrow">OmniScope</div>
+  <h1 style="font-size:28px;font-weight:800;margin:0 0 8px;letter-spacing:-.02em;">
+    Que voulez-vous explorer aujourd'hui ?
+  </h1>
+  <p class="text-muted" style="margin:0 0 24px;max-width:720px;">
+    URL, nom de site, application, API, base de données, question libre, ou préfixe
+    (<code>api:</code>, <code>db:</code>, <code>file:</code>, <code>app:</code>,
+    <code>github:</code>, <code>arxiv:</code>, <code>search:</code>).
+  </p>
+
+  <form method="post" action="{% url 'OmniScopeApp:submit_search' %}" class="card" style="padding:22px;">
+    {% csrf_token %}
+
+    <div style="margin-bottom:14px;">
+      <label style="display:block;font-weight:700;margin-bottom:6px;font-size:13px;">Question prédéfinie</label>
+      {{ form.preset_question }}
+    </div>
+
+    <div style="margin-bottom:16px;">
+      <label style="display:block;font-weight:700;margin-bottom:6px;font-size:13px;">Votre requête</label>
+      {{ form.raw_input }}
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:16px;">
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Types de contenu</label>{{ form.content_types }}</div>
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Sources</label>{{ form.source_types }}</div>
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Formats</label>{{ form.formats }}</div>
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Profondeur</label>{{ form.depth }}</div>
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Pertinence</label>{{ form.relevance }}</div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;margin-bottom:16px;">
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Du</label>{{ form.period_from }}</div>
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Au</label>{{ form.period_to }}</div>
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Domaines</label>{{ form.domains }}</div>
+      <div><label class="text-muted" style="font-size:12px;font-weight:700;text-transform:uppercase;">Budget CPU (ms)</label>{{ form.max_cost_ms }}</div>
+    </div>
+
+    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:16px;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:14px;">
+        {{ form.for_ai }} <span>Préparer pour LLM / RAG</span>
+      </label>
+    </div>
+
+    <button type="submit" class="btn btn-primary">
+      <i class="fas fa-magnifying-glass"></i> Lancer l'analyse
+    </button>
+  </form>
+
+  {% if recent_queries %}
+    <h2 style="font-size:16px;font-weight:800;margin:32px 0 12px;">Recherches récentes</h2>
+    <div class="stagger" style="display:flex;flex-direction:column;gap:8px;">
+      {% for q in recent_queries %}
+        <a href="{% url 'OmniScopeApp:query_detail' q.pk %}" class="card card-hover" style="text-decoration:none;color:inherit;display:flex;justify-content:space-between;align-items:center;gap:12px;">
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:14px;" class="truncate">{{ q.raw_input|truncatechars:90 }}</div>
+            <div class="text-muted" style="font-size:12px;margin-top:2px;">{{ q.created_at|date:"d/m/Y H:i" }}</div>
+          </div>
+          <span class="badge badge-{% if q.status == 'done' %}success{% elif q.status == 'failed' %}danger{% elif q.status == 'partial' %}warning{% else %}primary{% endif %}">
+            {{ q.get_status_display }}
+          </span>
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -83,9 +83,18 @@ INSTALLED_APPS = [
     "PricingApp",
     "CoreApp",
     "PrixioApp",
-    "SalesBotApp",
+    "OmniScopeApp", 
     "django_celery_beat",
 ]
+
+# Ajout conditionnel de rest_framework : évite le crash si le build
+# n'a pas encore installé djangorestframework (ex. rebuild en cours).
+try:
+    import rest_framework  # noqa: F401
+    INSTALLED_APPS.append("rest_framework")
+except ImportError:
+    pass
+
 # ==========================================================
 # MIDDLEWARE
 # ==========================================================
@@ -369,3 +378,62 @@ LLM_BASE_URL  = os.environ.get("LLM_BASE_URL", "")
 LLM_MODEL     = os.environ.get("LLM_MODEL", os.environ.get("OPENAI_MODEL", "gpt-4o-mini"))
 
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  DJANGO REST FRAMEWORK
+# ═══════════════════════════════════════════════════════════════════
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.SessionAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 50,
+}
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  CACHE (pour rate limiting)
+# ═══════════════════════════════════════════════════════════════════
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_URL,
+        "KEY_PREFIX": "prixio",
+    }
+}
+
+# ═══════════════════════════════════════════════════════════════════
+#  OMNI — chiffrement des credentials DB
+# ═══════════════════════════════════════════════════════════════════
+OMNI_ENCRYPTION_KEY = os.environ.get("OMNI_ENCRYPTION_KEY", "") or SECRET_KEY
+
+# ═══════════════════════════════════════════════════════════════════
+#  OMNI — rate limiting (calls, window_seconds)
+# ═══════════════════════════════════════════════════════════════════
+OMNI_RATE_LIMIT = {
+    "submit_search": (10, 60),
+    "export": (20, 60),
+}
+
+# ═══════════════════════════════════════════════════════════════════
+#  LOGS JSON STRUCTURÉS (optionnel)
+# ═══════════════════════════════════════════════════════════════════
+if os.environ.get("OMNI_JSON_LOGS", "").lower() in ("true", "1", "yes"):
+    LOGGING = {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {
+            "json": {"()": "OmniScopeApp.logging_config.JsonFormatter"},
+        },
+        "handlers": {
+            "console_json": {
+                "class": "logging.StreamHandler",
+                "formatter": "json",
+            },
+        },
+        "root": {"handlers": ["console_json"], "level": "INFO"},
+    }
