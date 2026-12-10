@@ -527,14 +527,11 @@
               </a>
             </div>
           </div>
-       
-            <div class="nav-dropdown-menu" role="menu">
-              <a href="{% url 'OmniScopeApp:search_home' %}" role="menuitem">
-                <i class="fas fa-globe"></i><span>OmniScope</span>
-              </a>              
-            </div>
-       
         {% endif %}
+
+        <a href="{% url 'OmniScopeApp:search_home' %}" class="nav-link {% if request.resolver_match.namespace == 'OmniScopeApp' %}active{% endif %}">
+          <i class="fas fa-globe"></i><span>OmniScope</span>
+        </a>
 
         <a href="#portfolio-footer" class="nav-link">
           <i class="fas fa-user-tie"></i><span>{% trans "Portfolio" %}</span>
@@ -587,12 +584,9 @@
       <a href="{% url 'PrixioApp:alerts' %}" class="nav-link"><i class="fas fa-bell"></i>{% trans "Alertes" %}</a>
     </details>
 
-    <details class="m-details">
-      <summary><i class="fas fa-toolbox"></i>{% trans "Outils" %}<i class="fas fa-chevron-down chev"></i></summary>
-      <a href="{% url 'OmniScopeApp:search_home' %}" class="nav-link"><i class="fas fa-globe"></i>OmniScope</a>
-      <a href="{% url 'SalesBotApp:dashboard' %}" class="nav-link"><i class="fas fa-robot"></i>{% trans "Bot" %}</a>
-    </details>
   {% endif %}
+
+  <a href="{% url 'OmniScopeApp:search_home' %}" class="nav-link"><i class="fas fa-globe"></i>OmniScope</a>
 
   <a href="#portfolio-footer" class="nav-link" onclick="document.getElementById('mobileDrawer').classList.remove('open')"><i class="fas fa-user-tie"></i>{% trans "Portfolio" %}</a>
 
