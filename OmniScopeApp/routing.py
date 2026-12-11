@@ -51,6 +51,10 @@ def parse_intent(raw_input, criteria=None):
         if target.startswith("ENC[") and target.endswith("]"):
             target = target[4:-1]
             encrypted = True
+        elif target.startswith(("postgres://", "postgresql://", "mongodb://",
+                                "mongodb+srv://", "redis://")):
+            # Raw DB URL — sera encrypté par views._encrypt_db_target avant persistance.
+            encrypted = True
         i = Intent("db", target)
         i.encrypted = encrypted
         return i
