@@ -52,6 +52,7 @@
       <a href="?format=csv" class="btn btn-secondary btn-sm"><i class="fas fa-file-csv"></i> CSV</a>
       <a href="?format=md" class="btn btn-secondary btn-sm"><i class="fas fa-file-lines"></i> MD</a>
       <a href="?format=pdf" class="btn btn-primary btn-sm"><i class="fas fa-file-pdf"></i> PDF</a>
+      <button onclick="document.getElementById('alertModal').style.display='flex'" class="btn btn-primary btn-sm"><i class="fas fa-bell"></i> Alerte</button>
     </div>
   </div>
 
@@ -248,6 +249,55 @@
         <div class="text-muted" style="font-size:13px;">Aucune limite détectée.</div>
       {% endif %}
     </div>
+  </div>
+
+
+  <!-- Créer une alerte -->
+  <div id="alertModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;align-items:center;justify-content:center;padding:20px;">
+    <form method="post" action="{% url 'OmniScopeApp:alert_create' query.pk %}" class="card" style="max-width:500px;width:100%;padding:24px;">
+      {% csrf_token %}
+      <h3 style="margin:0 0 12px;font-size:16px;font-weight:800;">Créer une alerte</h3>
+      <p class="text-muted" style="font-size:12px;margin:0 0 16px;">Surveillance automatique basée sur les critères de cette recherche.</p>
+
+      <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Nom</label>
+      <input name="name" class="form-input" value="Veille : {{ query.raw_input|truncatechars:60 }}" style="margin-bottom:12px;">
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+        <div>
+          <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Pertinence min</label>
+          <input type="number" name="min_relevance" class="form-input" value="70" min="0" max="100">
+        </div>
+        <div>
+          <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Fiabilité min</label>
+          <input type="number" name="min_reliability" class="form-input" value="60" min="0" max="100">
+        </div>
+      </div>
+
+      <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Fréquence</label>
+      <select name="frequency" class="form-select" style="margin-bottom:12px;">
+        <option value="hourly">Toutes les heures</option>
+        <option value="daily" selected>Quotidien</option>
+        <option value="weekly">Hebdomadaire</option>
+        <option value="manual">Manuel uniquement</option>
+      </select>
+
+      <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Canal de notification</label>
+      <select name="channel" class="form-select" style="margin-bottom:12px;">
+        <option value="inapp">In-app (historique)</option>
+        <option value="email">Email</option>
+        <option value="telegram">Telegram</option>
+        <option value="webhook">Webhook</option>
+      </select>
+
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:12px;">
+        <input type="checkbox" name="only_conflicts"> Ne notifier que les conflits
+      </label>
+
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button type="button" onclick="document.getElementById('alertModal').style.display='none'" class="btn btn-secondary btn-sm">Annuler</button>
+        <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-bell"></i> Créer</button>
+      </div>
+    </form>
   </div>
 
   <!-- Side panel -->

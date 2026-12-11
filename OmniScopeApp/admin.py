@@ -42,3 +42,31 @@ class FindingAdmin(admin.ModelAdmin):
 class DomainKnowledgeAdmin(admin.ModelAdmin):
     list_display = ("domain", "protected_score", "last_blocked_at", "updated_at")
     search_fields = ("domain",)
+
+# ═══════════════════════════════════════════════════════════════════
+#  ALERTES
+# ═══════════════════════════════════════════════════════════════════
+
+from .models import Alert, AlertNotification, SourceEmbedding
+
+
+@admin.register(Alert)
+class AlertAdmin(admin.ModelAdmin):
+    list_display = ("name", "user", "frequency", "channel", "is_active", "last_checked_at")
+    list_filter = ("is_active", "frequency", "channel")
+    search_fields = ("name", "user__username")
+    readonly_fields = ("id", "created_at", "last_checked_at", "last_findings_hash")
+
+
+@admin.register(AlertNotification)
+class AlertNotificationAdmin(admin.ModelAdmin):
+    list_display = ("alert", "sent_at", "channel", "new_findings_count", "success")
+    list_filter = ("channel", "success")
+    readonly_fields = ("id", "sent_at")
+
+
+@admin.register(SourceEmbedding)
+class SourceEmbeddingAdmin(admin.ModelAdmin):
+    list_display = ("source", "model_name", "created_at")
+    list_filter = ("model_name",)
+    readonly_fields = ("id", "created_at")

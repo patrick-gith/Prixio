@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  LLM CLIENT (identique)
+#  LLM CLIENT
 # ═══════════════════════════════════════════════════════════════════
 
 def _llm_client():
@@ -72,7 +72,7 @@ def _regex_extract(content):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  EXTRACTION DE FAITS (enrichie avec tableaux)
+#  EXTRACTION DE FAITS
 # ═══════════════════════════════════════════════════════════════════
 
 def extract_facts_from_record(rec):
@@ -82,10 +82,8 @@ def extract_facts_from_record(rec):
     if not content:
         return
 
-    # 1. Faits génériques (LLM ou regex)
     raw_facts = _llm_extract(content, keywords) or _regex_extract(content)
 
-    # 2. Faits extraits des tableaux HTML
     tables = (rec.metadata or {}).get("tables") or []
     for table in tables[:10]:
         headers = table.get("headers") or []
@@ -102,7 +100,6 @@ def extract_facts_from_record(rec):
                     "confidence": 0.7,
                 })
 
-    # 3. Faits extraits du JSON-LD
     for blob in (rec.metadata or {}).get("json_ld") or []:
         if isinstance(blob, dict) and blob.get("@type"):
             raw_facts.append({
@@ -141,7 +138,6 @@ def extract_facts_from_record(rec):
 # ═══════════════════════════════════════════════════════════════════
 
 def detect_conflicts(query):
-    """Marque is_conflict=True quand plusieurs valeurs coexistent."""
     grouped = defaultdict(list)
     for fact in query.facts.all():
         key = (fact.entity.lower().strip(), fact.attribute.lower().strip())
@@ -158,7 +154,6 @@ def detect_conflicts(query):
 
 
 def fuse_facts(query):
-    """Fusionne les faits concordants (RapidFuzz >= 0.9) en gardant tous les liens."""
     try:
         from rapidfuzz import fuzz
     except ImportError:
@@ -180,7 +175,6 @@ def fuse_facts(query):
                     break
             if not placed:
                 merged.append([fact])
-        # On garde le premier de chaque groupe, et on consolide la confiance
         for group in merged:
             if len(group) > 1:
                 head = group[0]
@@ -188,7 +182,6 @@ def fuse_facts(query):
                 head.confidence = round(min(0.99, avg + 0.05 * len(group)), 3)
                 head.save(update_fields=["confidence"])
                 for dup in group[1:]:
-                    # Réattache les sources, puis supprime le doublon
                     for fs in dup.fact_sources.all():
                         FactSource.objects.get_or_create(
                             fact=head, source=fs.source,
@@ -198,7 +191,7 @@ def fuse_facts(query):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  SCORING : BM25-hybride + autorité
+#  SCORING : BM25-hybride + autorité + mode relevance
 # ═══════════════════════════════════════════════════════════════════
 
 _STOPWORDS = {
@@ -212,8 +205,16 @@ def _tokenize(text):
             if w not in _STOPWORDS]
 
 
+# Seuils par mode relevance
+_RELEVANCE_THRESHOLDS = {
+    "strict": {"high": 80, "medium": 55, "reliability_high": 75, "min_keep": 50},
+    "medium": {"high": 75, "medium": 50, "reliability_high": 70, "min_keep": 0},
+    "loose":  {"high": 60, "medium": 35, "reliability_high": 55, "min_keep": 0},
+}
+
+
 def rescore_findings(query):
-    """Recalcule pertinence et fiabilité avec RapidFuzz + autorité domaine."""
+    """Recalcule pertinence et fiabilité avec RapidFuzz + autorité + seuils relevance."""
     try:
         from rapidfuzz import fuzz
     except ImportError:
@@ -223,8 +224,11 @@ def rescore_findings(query):
     query_text = query.raw_input or ""
     query_tokens = set(_tokenize(query_text))
 
+    # Mode relevance choisit par l'utilisateur
+    relevance_mode = (query.criteria or {}).get("relevance", "medium")
+    th = _RELEVANCE_THRESHOLDS.get(relevance_mode, _RELEVANCE_THRESHOLDS["medium"])
+
     for f in query.findings.all():
-        # Pertinence : hybrid RapidFuzz + keyword match
         haystack = f"{f.title or ''} {f.summary or ''}"
         fuzz_score = fuzz.partial_ratio(query_text.lower(), haystack.lower())
         kw_matches = sum(1 for kw in keywords if kw.lower() in haystack.lower())
@@ -233,7 +237,6 @@ def rescore_findings(query):
         overlap_score = min(100, 20 + overlap * 10)
         relevance = 0.5 * fuzz_score + 0.3 * kw_score + 0.2 * overlap_score
 
-        # Fiabilité : autorité du domaine source
         reliability_parts = []
         for src in f.sources.all()[:5]:
             try:
@@ -249,7 +252,6 @@ def rescore_findings(query):
             if reliability_parts else 50.0
         )
 
-        # Disponibilité : ratio sources non vides
         srcs = list(f.sources.all())
         availability = (
             100.0 * sum(1 for s in srcs if s.raw_content) / len(srcs)
@@ -260,9 +262,10 @@ def rescore_findings(query):
         f.reliability_score = round(reliability, 1)
         f.availability_score = round(availability, 1)
 
-        if f.relevance_score >= 75 and f.reliability_score >= 70:
+        # Confidence avec seuils ajustés au mode relevance
+        if f.relevance_score >= th["high"] and f.reliability_score >= th["reliability_high"]:
             f.confidence = "high"
-        elif f.relevance_score >= 50:
+        elif f.relevance_score >= th["medium"]:
             f.confidence = "medium"
         else:
             f.confidence = "low"
@@ -270,6 +273,16 @@ def rescore_findings(query):
             "relevance_score", "reliability_score",
             "availability_score", "confidence",
         ])
+
+
+def filter_low_relevance(query):
+    """Supprime les findings trop faibles si mode 'strict'."""
+    mode = (query.criteria or {}).get("relevance", "medium")
+    if mode != "strict":
+        return 0
+    th = _RELEVANCE_THRESHOLDS["strict"]
+    deleted, _ = query.findings.filter(relevance_score__lt=th["min_keep"]).delete()
+    return deleted
 
 
 _TLD_SCORES = {
@@ -281,7 +294,6 @@ _TLD_SCORES = {
 
 
 def compute_authority(domain):
-    """Heuristique simple + cache dans DomainAuthority."""
     if not domain:
         return 0.3
 
@@ -294,14 +306,11 @@ def compute_authority(domain):
     tld = parts[-1] if parts else ""
     score += (_TLD_SCORES.get(tld, 0.4) - 0.5) * 0.4
 
-    # Sous-domaine www = généralement plus établi
     if domain.startswith("www."):
         score += 0.05
-    # Domaine très court = souvent grand acteur
     base = parts[-2] if len(parts) >= 2 else parts[0]
     if len(base) <= 6:
         score += 0.05
-    # Trop de sous-domaines = suspect
     if len(parts) > 4:
         score -= 0.1
 
@@ -315,7 +324,7 @@ def compute_authority(domain):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  SYNTHÈSE (identique + léger enrichissement)
+#  SYNTHÈSE
 # ═══════════════════════════════════════════════════════════════════
 
 def summarize_query(query):
@@ -379,11 +388,10 @@ def summarize_query(query):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  B2 — Catégorisation des Findings
+#  B2 — Catégorisation
 # ═══════════════════════════════════════════════════════════════════
 
 def categorize_finding(finding):
-    """Assigne une catégorie basée sur les mots-clés du titre + résumé."""
     cats = {
         "prix": ("prix", "tarif", "price", "cost", "€", "$", "eur"),
         "actualite": ("news", "actualité", "annonce", "release", "communiqué"),
@@ -404,11 +412,10 @@ def categorize_finding(finding):
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  B3 — Marquage des Findings en conflit
+#  B3 — Marquage conflits
 # ═══════════════════════════════════════════════════════════════════
 
 def mark_conflicting_findings(query):
-    """Marque is_conflict=True sur les findings dont les sources participent à un conflit."""
     detect_conflicts(query)
     try:
         from .models import FactSource

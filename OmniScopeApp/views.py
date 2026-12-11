@@ -345,3 +345,91 @@ def query_export(request, pk):
             })
 
     return JsonResponse({"error": "format non supporté"}, status=400)
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  ALERTES — CRUD
+# ═══════════════════════════════════════════════════════════════════
+
+@login_required
+def alerts_home(request):
+    from .models import Alert
+    alerts = Alert.objects.filter(user=request.user).order_by("-created_at")
+    return render(request, "OmniScopeApp/alerts_home.html", {
+        "alerts": alerts,
+    })
+
+
+@login_required
+@require_http_methods(["POST"])
+def alert_create(request, pk):
+    """Crée une alerte depuis une SearchQuery existante."""
+    from .models import Alert
+    query = get_object_or_404(SearchQuery, pk=pk, user=request.user)
+    try:
+        alert = Alert.objects.create(
+            user=request.user,
+            source_query=query,
+            name=request.POST.get("name", f"Veille : {query.raw_input[:60]}"),
+            criteria=query.criteria,
+            min_relevance=float(request.POST.get("min_relevance", 70)),
+            min_reliability=float(request.POST.get("min_reliability", 60)),
+            only_conflicts=request.POST.get("only_conflicts") == "on",
+            frequency=request.POST.get("frequency", "daily"),
+            channel=request.POST.get("channel", "inapp"),
+            channel_config={
+                "email": request.POST.get("email", request.user.email),
+                "telegram": request.POST.get("telegram", ""),
+                "url": request.POST.get("webhook_url", ""),
+            },
+        )
+        messages.success(request, f"Alerte « {alert.name} » créée.")
+    except Exception as e:
+        messages.error(request, f"Erreur : {e}")
+    return redirect("OmniScopeApp:alerts_home")
+
+
+@login_required
+def alert_detail(request, pk):
+    from .models import Alert
+    alert = get_object_or_404(Alert, pk=pk, user=request.user)
+    return render(request, "OmniScopeApp/alert_detail.html", {
+        "alert": alert,
+        "notifications": alert.notifications.all()[:50],
+    })
+
+
+@login_required
+@require_http_methods(["POST"])
+def alert_toggle(request, pk):
+    from .models import Alert
+    alert = get_object_or_404(Alert, pk=pk, user=request.user)
+    alert.is_active = not alert.is_active
+    alert.save(update_fields=["is_active"])
+    messages.success(request, "Alerte " + ("activée" if alert.is_active else "désactivée"))
+    return redirect("OmniScopeApp:alerts_home")
+
+
+@login_required
+@require_http_methods(["POST"])
+def alert_delete(request, pk):
+    from .models import Alert
+    alert = get_object_or_404(Alert, pk=pk, user=request.user)
+    alert.delete()
+    messages.success(request, "Alerte supprimée")
+    return redirect("OmniScopeApp:alerts_home")
+
+
+@login_required
+@require_http_methods(["POST"])
+def alert_test(request, pk):
+    """Déclenche immédiatement la vérification d'une alerte (debug)."""
+    from .models import Alert
+    from .alerts_task import run_alert
+    alert = get_object_or_404(Alert, pk=pk, user=request.user)
+    try:
+        run_alert.apply_async(args=[str(alert.pk)])
+        messages.success(request, "Test lancé — vérifiez vos notifications dans 1-2 min.")
+    except Exception as e:
+        messages.error(request, f"Erreur : {e}")
+    return redirect("OmniScopeApp:alert_detail", pk=alert.pk)

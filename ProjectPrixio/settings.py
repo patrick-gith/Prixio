@@ -437,3 +437,16 @@ if os.environ.get("OMNI_JSON_LOGS", "").lower() in ("true", "1", "yes"):
         },
         "root": {"handlers": ["console_json"], "level": "INFO"},
     }
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  CELERY BEAT — vérification périodique des alertes OmniScope
+# ═══════════════════════════════════════════════════════════════════
+from celery.schedules import crontab  # noqa: E402
+
+CELERY_BEAT_SCHEDULE = {
+    "omni-check-alerts-15min": {
+        "task": "OmniScopeApp.alerts_task.check_alerts",
+        "schedule": crontab(minute="*/15"),
+    },
+}

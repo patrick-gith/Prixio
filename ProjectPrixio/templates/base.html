@@ -529,8 +529,11 @@
           </div>
         {% endif %}
 
-        <a href="{% url 'OmniScopeApp:search_home' %}" class="nav-link {% if request.resolver_match.namespace == 'OmniScopeApp' %}active{% endif %}">
+        <a href="{% url 'OmniScopeApp:search_home' %}" class="nav-link {% if request.resolver_match.namespace == 'OmniScopeApp' and request.resolver_match.url_name != 'alerts_home' %}active{% endif %}">
           <i class="fas fa-globe"></i><span>OmniScope</span>
+        </a>
+        <a href="{% url 'OmniScopeApp:alerts_home' %}" class="nav-link {% if request.resolver_match.url_name == 'alerts_home' %}active{% endif %}">
+          <i class="fas fa-bell"></i><span>Alertes</span>
         </a>
 
         <a href="#portfolio-footer" class="nav-link">
@@ -587,6 +590,7 @@
   {% endif %}
 
   <a href="{% url 'OmniScopeApp:search_home' %}" class="nav-link"><i class="fas fa-globe"></i>OmniScope</a>
+    <a href="{% url 'OmniScopeApp:alerts_home' %}" class="nav-link"><i class="fas fa-bell"></i>Alertes</a>
 
   <a href="#portfolio-footer" class="nav-link" onclick="document.getElementById('mobileDrawer').classList.remove('open')"><i class="fas fa-user-tie"></i>{% trans "Portfolio" %}</a>
 

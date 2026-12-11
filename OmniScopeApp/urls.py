@@ -23,6 +23,14 @@ urlpatterns = [
     path("query/<uuid:pk>/findings/", views.query_findings, name="query_findings"),
     path("query/<uuid:pk>/coverage/", views.query_coverage, name="query_coverage"),
     path("query/<uuid:pk>/export/", views.query_export, name="query_export"),
+
+    # Alertes
+    path("alerts/", views.alerts_home, name="alerts_home"),
+    path("query/<uuid:pk>/alert/", views.alert_create, name="alert_create"),
+    path("alert/<uuid:pk>/", views.alert_detail, name="alert_detail"),
+    path("alert/<uuid:pk>/toggle/", views.alert_toggle, name="alert_toggle"),
+    path("alert/<uuid:pk>/delete/", views.alert_delete, name="alert_delete"),
+    path("alert/<uuid:pk>/test/", views.alert_test, name="alert_test"),
 ]
 
 if _API_OK:

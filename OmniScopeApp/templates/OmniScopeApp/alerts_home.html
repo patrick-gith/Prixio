@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block head_title %}OmniScope · Alertes{% endblock %}
+
+{% block content %}
+<div class="anim-fade-up">
+  <div class="row-between" style="margin-bottom:18px;">
+    <div>
+      <div class="section-eyebrow">Alertes</div>
+      <h1 style="font-size:24px;font-weight:800;margin:6px 0 0;">Mes alertes OmniScope</h1>
+      <p class="text-muted" style="margin:6px 0 0;font-size:14px;">Surveillance automatique basée sur vos critères de recherche enregistrés.</p>
+    </div>
+    <a href="{% url 'OmniScopeApp:search_home' %}" class="btn btn-secondary btn-sm">
+      <i class="fas fa-plus"></i> Nouvelle recherche
+    </a>
+  </div>
+
+  {% if alerts %}
+    <div style="display:flex;flex-direction:column;gap:10px;">
+      {% for a in alerts %}
+        <a href="{% url 'OmniScopeApp:alert_detail' a.pk %}" class="card card-hover" style="text-decoration:none;color:inherit;">
+          <div class="row-between" style="margin-bottom:8px;">
+            <div style="font-weight:800;font-size:15px;">{{ a.name }}</div>
+            <div style="display:flex;gap:6px;">
+              <span class="badge badge-{% if a.is_active %}success{% else %}danger{% endif %}">
+                {% if a.is_active %}Active{% else %}Inactive{% endif %}
+              </span>
+              <span class="badge badge-primary">{{ a.get_frequency_display }}</span>
+              <span class="badge badge-primary">{{ a.get_channel_display }}</span>
+            </div>
+          </div>
+          <div class="text-muted" style="font-size:12px;">
+            Seuils : pertinence ≥ {{ a.min_relevance }} · fiabilité ≥ {{ a.min_reliability }}
+            {% if a.only_conflicts %}· conflits uniquement{% endif %}
+          </div>
+          <div class="text-muted" style="font-size:11.5px;margin-top:6px;">
+            Dernière vérif. : {{ a.last_checked_at|default:"jamais"|date:"d/m/Y H:i" }}
+            {% if a.notifications.count %} · {{ a.notifications.count }} notification(s){% endif %}
+          </div>
+        </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="card" style="text-align:center;padding:48px;color:var(--muted);">
+      <i class="fas fa-bell-slash" style="font-size:32px;margin-bottom:12px;"></i>
+      <div style="font-weight:700;margin-bottom:6px;">Aucune alerte</div>
+      <div style="font-size:13px;">Lancez une recherche, puis cliquez sur « Créer une alerte » pour surveiller les nouveaux résultats.</div>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,9 +1,11 @@
 import hashlib
 import logging
+from datetime import datetime, time
 from urllib.parse import urlparse
 
 from celery import shared_task
 from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
 
 from .engines import get_engine
 from .models import (
@@ -12,6 +14,55 @@ from .models import (
 from .routing import decide, parse_intent
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_period(criteria):
+    """Retourne (dt_from, dt_to) aware, ou (None, None)."""
+    period_from = (criteria or {}).get("period_from")
+    period_to = (criteria or {}).get("period_to")
+    dt_from = dt_to = None
+    if period_from:
+        d = parse_date(str(period_from))
+        if d:
+            dt_from = timezone.make_aware(datetime.combine(d, time.min))
+    if period_to:
+        d = parse_date(str(period_to))
+        if d:
+            dt_to = timezone.make_aware(datetime.combine(d, time.max))
+    return dt_from, dt_to
+
+
+def _extract_record_date(rec):
+    """Extrait une date exploitable depuis rec.metadata['content_date'] ou collected_at."""
+    md = rec.metadata or {}
+    raw = md.get("content_date")
+    if raw:
+        try:
+            dt = parse_datetime(str(raw))
+            if dt is None:
+                d = parse_date(str(raw))
+                if d:
+                    dt = datetime.combine(d, time.min)
+            if dt is not None:
+                if timezone.is_naive(dt):
+                    dt = timezone.make_aware(dt)
+                return dt
+        except Exception:
+            pass
+    return rec.collected_at
+
+
+def _in_period(rec, dt_from, dt_to):
+    if not dt_from and not dt_to:
+        return True
+    dt = _extract_record_date(rec)
+    if dt is None:
+        return True
+    if dt_from and dt < dt_from:
+        return False
+    if dt_to and dt > dt_to:
+        return False
+    return True
 
 
 @shared_task(bind=True, max_retries=2, queue="collect")
@@ -84,7 +135,6 @@ def run_subtask(self, subtask_id):
             ).hexdigest()
             content_for_db = result.content[:500_000]
             raw_ref = ""
-            # B7 : si > 100 KB, upload S3, garde la clé
             if len(content_for_db) > 100_000:
                 try:
                     from .storage import store_content
@@ -103,13 +153,11 @@ def run_subtask(self, subtask_id):
                 engine_used=result.engine or st.engine,
                 metadata=result.metadata or {},
             )
-            # P1 : enrichissement (tableaux, JSON-LD, OG, images)
             try:
                 from .enrichment import enrich_record
                 enrich_record(rec)
             except Exception as e:
                 logger.info("enrich_record skipped: %s", e)
-            # P1 : extraction de faits
             try:
                 extract_entities_and_facts.delay(str(rec.pk))
             except Exception:
@@ -163,16 +211,36 @@ def aggregate_findings(query_id):
         aggregate_findings.apply_async(args=[query_id], countdown=15)
         return
 
-    # Dédup hash + fuzzy dedup sur titres
+    # ── Filtrage période (period_from / period_to) ──
+    dt_from, dt_to = _parse_period(query.criteria)
+    period_active = bool(dt_from or dt_to)
+    if period_active:
+        logger.info("Filtrage période actif : %s → %s", dt_from, dt_to)
+
+    # Dédup hash + fuzzy dedup
     seen, kept = set(), []
     for st in subtasks.filter(status="success"):
         for rec in st.records.all():
             if rec.content_hash in seen:
                 continue
+            # ── Période : filtre sur content_date ou collected_at ──
+            if not _in_period(rec, dt_from, dt_to):
+                continue
             seen.add(rec.content_hash)
             kept.append(rec)
 
-    # Dédup sémantique sur titres via RapidFuzz
+    # ── Dédup sémantique (embeddings) ──
+    try:
+        from .embeddings import is_semantic_duplicate
+        semantic_unique = []
+        for rec in kept:
+            is_dup, _old = is_semantic_duplicate(rec)
+            if not is_dup:
+                semantic_unique.append(rec)
+        kept = semantic_unique
+    except Exception as e:
+        logger.info("semantic dedup skipped: %s", e)
+
     try:
         from rapidfuzz import fuzz
         unique = []
@@ -228,14 +296,18 @@ def aggregate_findings(query_id):
     query.finished_at = timezone.now()
     query.save(update_fields=["status", "finished_at"])
 
-    # P1 + B2 + B3 : rescoring, fusion, catégorisation, conflits
+    # Post-processing : rescoring + filtrage strict + fusion + catégories + conflits
     try:
         from .analysis import (
-            categorize_finding, detect_conflicts, fuse_facts,
-            mark_conflicting_findings, rescore_findings,
+            categorize_finding, detect_conflicts, filter_low_relevance,
+            fuse_facts, mark_conflicting_findings, rescore_findings,
         )
         detect_conflicts(query)
         rescore_findings(query)
+        # ── Filtrage strict : supprime les findings trop faibles ──
+        removed = filter_low_relevance(query)
+        if removed:
+            logger.info("Mode strict : %d finding(s) faible(s) supprimé(s)", removed)
         fuse_facts(query)
         mark_conflicting_findings(query)
         for f in query.findings.all():

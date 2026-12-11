@@ -252,3 +252,113 @@ class DomainAuthority(models.Model):
 
     def __str__(self):
         return f"{self.domain} ({self.score:.2f})"
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  ALERTES — enregistrement des critères pour surveillance continue
+# ═══════════════════════════════════════════════════════════════════
+
+class Alert(models.Model):
+    """Alerte basée sur les critères d'une SearchQuery existante."""
+
+    FREQUENCY_CHOICES = [
+        ("hourly", "Toutes les heures"),
+        ("daily", "Quotidien"),
+        ("weekly", "Hebdomadaire"),
+        ("manual", "Manuel uniquement"),
+    ]
+    CHANNEL_CHOICES = [
+        ("email", "Email"),
+        ("telegram", "Telegram"),
+        ("webhook", "Webhook"),
+        ("inapp", "In-app"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="omni_alerts",
+    )
+    source_query = models.ForeignKey(
+        SearchQuery, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="alerts",
+        help_text="Requête dont les critères sont réutilisés",
+    )
+    name = models.CharField(max_length=200)
+    # Critères figés au moment de la création (pour robustesse)
+    criteria = models.JSONField(default=dict, blank=True)
+    # Critères utilisateur pour déclencher une notification
+    min_relevance = models.FloatField(default=70.0)
+    min_reliability = models.FloatField(default=60.0)
+    only_conflicts = models.BooleanField(default=False)
+    frequency = models.CharField(
+        max_length=10, choices=FREQUENCY_CHOICES, default="daily",
+    )
+    channel = models.CharField(
+        max_length=10, choices=CHANNEL_CHOICES, default="inapp",
+    )
+    channel_config = models.JSONField(
+        default=dict, blank=True,
+        help_text="Ex: {'email': 'x@y.z'} ou {'telegram': '123456'}",
+    )
+    is_active = models.BooleanField(default=True)
+    last_checked_at = models.DateTimeField(null=True, blank=True)
+    last_findings_hash = models.CharField(max_length=64, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Alerte OmniScope"
+        verbose_name_plural = "Alertes OmniScope"
+        indexes = [
+            models.Index(fields=["is_active", "frequency"]),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.frequency}, {self.channel})"
+
+
+class AlertNotification(models.Model):
+    """Historique des déclenchements d'alerte."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    alert = models.ForeignKey(
+        Alert, on_delete=models.CASCADE, related_name="notifications",
+    )
+    new_findings_count = models.IntegerField(default=0)
+    conflicts_count = models.IntegerField(default=0)
+    payload = models.JSONField(default=dict, blank=True)
+    sent_at = models.DateTimeField(auto_now_add=True)
+    channel = models.CharField(max_length=10)
+    success = models.BooleanField(default=True)
+    error_message = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-sent_at"]
+
+    def __str__(self):
+        return f"{self.alert.name} → {self.new_findings_count} nouveaux"
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  DÉDUP SÉMANTIQUE via embeddings (pgvector optionnel)
+# ═══════════════════════════════════════════════════════════════════
+
+class SourceEmbedding(models.Model):
+    """Embedding vectoriel d'un SourceRecord — pour dédup sémantique.
+
+    Fallback : stocke l'embedding en JSON si pgvector n'est pas installé.
+    """
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    source = models.OneToOneField(
+        SourceRecord, on_delete=models.CASCADE, related_name="embedding",
+    )
+    # Format portable : liste de floats (384 dims pour all-MiniLM-L6-v2)
+    vector = models.JSONField(default=list)
+    model_name = models.CharField(max_length=50, default="hash-embed-v1")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Embedding de source"
+        verbose_name_plural = "Embeddings de sources"
+
+

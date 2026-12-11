@@ -1,4 +1,4 @@
-"""Enrichissement HTML → métadonnées structurées, tableaux, images, OCR."""
+"""Enrichissement HTML → métadonnées structurées, tableaux, images, OCR, date."""
 import json
 import logging
 import re
@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 
 def enrich_record(rec):
-    """Enrichit SourceRecord.metadata avec tableaux, JSON-LD, OG, images."""
+    """Enrichit SourceRecord.metadata avec tableaux, JSON-LD, OG, images, date."""
     if not rec.raw_content:
         return
     fmt = (rec.format or "").lower()
@@ -24,6 +24,7 @@ def enrich_record(rec):
     else:
         md["tables"] = []
         md["images"] = []
+        md["content_date"] = None
 
     rec.metadata = md
     rec.save(update_fields=["metadata"])
@@ -50,7 +51,7 @@ def extract_tables(html):
 
 
 def extract_structured_metadata(html):
-    """Extrait JSON-LD, OpenGraph, meta standards."""
+    """Extrait JSON-LD, OpenGraph, meta standards ET date de contenu."""
     try:
         from bs4 import BeautifulSoup
     except ImportError:
@@ -72,10 +73,29 @@ def extract_structured_metadata(html):
             pass
 
     og = {k: v for k, v in meta.items() if k.startswith("og:")}
+
+    # ── Extraction de la date de contenu (JSON-LD + OG + meta) ──
+    content_date = None
+    for blob in json_ld:
+        if isinstance(blob, dict):
+            for key in ("datePublished", "dateModified", "dateCreated"):
+                if blob.get(key):
+                    content_date = blob[key]
+                    break
+        if content_date:
+            break
+    if not content_date:
+        for key in ("article:published_time", "og:published_time",
+                    "og:updated_time", "article:modified_time"):
+            if meta.get(key):
+                content_date = meta[key]
+                break
+
     return {
         "open_graph": og,
         "json_ld": json_ld[:5],
         "meta_count": len(meta),
+        "content_date": content_date,
     }
 
 

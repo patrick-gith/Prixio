@@ -14,7 +14,7 @@ class CrawleeEngine(BaseEngine):
         start = time.time()
         try:
             from crawlee.crawlers import PlaywrightCrawler  # noqa: F401
-        except ImportError:
+        except Exception:
             return self._run_fallback(target, params, start)
 
         try:
@@ -64,7 +64,7 @@ class CrawleeEngine(BaseEngine):
         try:
             import httpx
             from bs4 import BeautifulSoup
-        except ImportError:
+        except Exception:
             return CrawlResult(
                 url=target, engine=self.name, cost_ms=self._timeit(start),
                 status="failed",
