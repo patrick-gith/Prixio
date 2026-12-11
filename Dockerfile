@@ -32,7 +32,6 @@ ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-
 # ============================================================
 # STAGE 2 — Runtime
 # ============================================================
@@ -130,6 +129,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 RUN /opt/venv/bin/playwright install chromium || true
 
+RUN chown -R prixio:prixio /opt/venv
 USER prixio
 
 # Collecter les statiques (DEBUG=False pour générer le manifest)

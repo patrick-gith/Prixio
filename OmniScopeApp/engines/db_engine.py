@@ -23,6 +23,12 @@ class DBEngine(BaseEngine):
             return self._mongo(target, params, start)
         if scheme == "redis":
             return self._redis(target, params, start)
+        if scheme in ("elasticsearch", "es"):
+            return self._elasticsearch(target, params, start)
+        if scheme == "cassandra":
+            return self._cassandra(target, params, start)
+        if scheme == "dynamodb":
+            return self._dynamodb(target, params, start)
         return self._sqlalchemy(target, params, start)
 
     def _sqlalchemy(self, url, params, start):
@@ -94,4 +100,84 @@ class DBEngine(BaseEngine):
             return CrawlResult(
                 url=url, engine=self.name, cost_ms=self._timeit(start),
                 status="failed", error=str(e),
+            )
+
+
+    def _elasticsearch(self, url, params, start):
+        """Elasticsearch : url = "http://host:9200/index" ou "elasticsearch://"."""
+        index = params.get("index", "omni")
+        query = params.get("query", {"match_all": {}})
+        try:
+            from elasticsearch import Elasticsearch
+            es = Elasticsearch(url.replace("elasticsearch://", "http://"))
+            result = es.search(index=index, query=query, size=100)
+            hits = [h.get("_source", {}) for h in result.get("hits", {}).get("hits", [])]
+            return CrawlResult(
+                url=url, content=json.dumps(hits, ensure_ascii=False, default=str),
+                format="json", engine=self.name + "/es",
+                cost_ms=self._timeit(start), status="success",
+                metadata={"count": len(hits)},
+            )
+        except Exception as e:
+            return CrawlResult(
+                url=url, engine=self.name + "/es",
+                cost_ms=self._timeit(start), status="failed", error=str(e),
+            )
+
+    def _cassandra(self, url, params, start):
+        """Cassandra : url = "cassandra://host:9042/keyspace"."""
+        try:
+            from cassandra.cluster import Cluster
+            # Parse host:port
+            host_port = url.replace("cassandra://", "").split("/")[0]
+            host, _, port = host_port.partition(":")
+            port = int(port or 9042)
+            cluster = Cluster([host], port=port)
+            session = cluster.connect()
+            cql = params.get("cql", "")
+            if not cql:
+                return CrawlResult(
+                    url=url, engine=self.name + "/cassandra",
+                    cost_ms=self._timeit(start), status="failed",
+                    error="Champ 'cql' requis",
+                )
+            rows = list(session.execute(cql))
+            data = [dict(r._asdict()) for r in rows[:100]]
+            cluster.shutdown()
+            return CrawlResult(
+                url=url, content=json.dumps(data, ensure_ascii=False, default=str),
+                format="json", engine=self.name + "/cassandra",
+                cost_ms=self._timeit(start), status="success",
+                metadata={"row_count": len(data)},
+            )
+        except Exception as e:
+            return CrawlResult(
+                url=url, engine=self.name + "/cassandra",
+                cost_ms=self._timeit(start), status="failed", error=str(e),
+            )
+
+    def _dynamodb(self, url, params, start):
+        """DynamoDB : url = "dynamodb://region/table"."""
+        try:
+            import boto3
+            import os
+            table = params.get("table") or url.replace("dynamodb://", "").split("/")[-1]
+            region = os.environ.get("AWS_REGION", "us-east-1")
+            client = boto3.client("dynamodb", region_name=region)
+            result = client.scan(TableName=table, Limit=100)
+            items = result.get("Items", [])
+            # Désérialise les types DynamoDB
+            from boto3.dynamodb.types import TypeDeserializer
+            deserializer = TypeDeserializer()
+            data = [{k: deserializer.deserialize(v) for k, v in item.items()} for item in items]
+            return CrawlResult(
+                url=url, content=json.dumps(data, ensure_ascii=False, default=str),
+                format="json", engine=self.name + "/dynamodb",
+                cost_ms=self._timeit(start), status="success",
+                metadata={"row_count": len(data)},
+            )
+        except Exception as e:
+            return CrawlResult(
+                url=url, engine=self.name + "/dynamodb",
+                cost_ms=self._timeit(start), status="failed", error=str(e),
             )

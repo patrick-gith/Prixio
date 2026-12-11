@@ -13,6 +13,10 @@ from .scrapy_engine import ScrapyEngine
 from .stackoverflow_engine import StackOverflowEngine
 from .stealth_engine import StealthEngine
 from .websearch_engine import WebSearchEngine
+from .linkedin_engine import LinkedInEngine
+from .twitter_engine import TwitterEngine
+from .medium_engine import MediumEngine
+
 from .youtube_engine import YouTubeEngine
 from .reddit_engine import RedditEngine
 from .wikipedia_engine import WikipediaEngine
@@ -36,6 +40,9 @@ ENGINES = {
     "embedded": EmbeddedEngine,
     "youtube": YouTubeEngine,
     "reddit": RedditEngine,
+    "linkedin": LinkedInEngine,
+    "twitter": TwitterEngine,
+    "medium": MediumEngine,
 }
 
 

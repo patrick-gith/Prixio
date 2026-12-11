@@ -1,9 +1,11 @@
-"""Crawlee Adaptatif (0.6+) — async-safe via asgiref, fallback httpx+BS4."""
+"""Crawlee Adaptatif — utilise asyncio.run (pas async_to_sync) pour Playwright."""
+import asyncio
+import logging
 import time
 
-from asgiref.sync import async_to_sync
-
 from .base import BaseEngine, CrawlResult
+
+logger = logging.getLogger(__name__)
 
 
 class CrawleeEngine(BaseEngine):
@@ -12,40 +14,62 @@ class CrawleeEngine(BaseEngine):
     def run(self, target, params=None):
         params = params or {}
         start = time.time()
+
         try:
             from crawlee.crawlers import PlaywrightCrawler  # noqa: F401
-        except Exception:
-            return self._run_fallback(target, params, start)
-
-        try:
-            return async_to_sync(self._run_crawlee)(target, params, start)
         except Exception as e:
-            return self._run_fallback(target, params, start, prior_error=str(e))
+            logger.warning("Crawlee import failed: %s", e)
+            return self._run_fallback(target, params, start, prior_error=f"import: {e}")
+
+        # asyncio.run() crée un event loop frais — bien plus compatible avec
+        # Playwright que asgiref.async_to_sync (qui spawn des threads et casse
+        # la gestion des sous-processus Chromium).
+        try:
+            return asyncio.run(self._run_crawlee(target, params, start))
+        except Exception as e:
+            import traceback
+            error_msg = f"{type(e).__name__}: {str(e)[:300]}"
+            logger.error(
+                "Crawlee run failed: %s\n%s", error_msg, traceback.format_exc(),
+            )
+            return self._run_fallback(target, params, start, prior_error=error_msg)
 
     async def _run_crawlee(self, target, params, start):
-        from crawlee import ConcurrencySettings, Request
-        from crawlee.crawlers import PlaywrightCrawler, PlaywrightCrawlerOptions
-        from crawlee.sessions import SessionPool
+        from crawlee.crawlers import PlaywrightCrawler
 
         results = []
 
-        async def request_handler(context):
-            page = context.page
-            html = await page.content()
-            title = await page.title()
-            results.append({"url": context.request.url, "html": html, "title": title})
-
+        # API Crawlee 0.6 : pas de PlaywrightCrawlerOptions, on utilise un router
         crawler = PlaywrightCrawler(
-            options=PlaywrightCrawlerOptions(
-                request_handler=request_handler,
-                concurrency_settings=ConcurrencySettings(
-                    max_concurrency=int(params.get("max_concurrency", 2)),
-                ),
-                max_requests_per_crawl=1,
-                session_pool=SessionPool(max_pool_size=10),
-            ),
+            max_requests_per_crawl=1,
+            headless=True,
+            # ─── IMPORTANT : Chromium en Docker a besoin de --no-sandbox ───
+            browser_launch_options={
+                "args": [
+                    "--no-sandbox",
+                    "--disable-setuid-sandbox",
+                    "--disable-dev-shm-usage",
+                    "--disable-gpu",
+                    "--disable-blink-features=AutomationControlled",
+                ],
+            },
         )
-        await crawler.run([Request.from_url(target)])
+
+        @crawler.router.default_handler
+        async def request_handler(context):
+            try:
+                page = context.page
+                html = await page.content()
+                title = await page.title()
+                results.append({
+                    "url": context.request.url,
+                    "html": html,
+                    "title": title,
+                })
+            except Exception as e:
+                logger.warning("request_handler error: %s", e)
+
+        await crawler.run([target])
 
         if results:
             r = results[0]
@@ -57,7 +81,7 @@ class CrawleeEngine(BaseEngine):
         return CrawlResult(
             url=target, engine=self.name,
             cost_ms=self._timeit(start), status="failed",
-            error="Aucune page retournée par Crawlee",
+            error="Aucune page retournée par Crawlee (request_handler vide)",
         )
 
     def _run_fallback(self, target, params, start, prior_error=None):

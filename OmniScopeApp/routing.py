@@ -35,6 +35,9 @@ def parse_intent(raw_input, criteria=None):
         "so:": "stackoverflow", "stackoverflow:": "stackoverflow",
         "embed:": "embedded", "ha:": "embedded",
         "youtube:": "youtube", "yt:": "youtube",
+        "linkedin:": "linkedin", "li:": "linkedin",
+        "twitter:": "twitter", "x:": "twitter", "tweet:": "twitter",
+        "medium:": "medium",
         "reddit:": "reddit",
     }
     for prefix, kind in prefixes.items():
@@ -81,7 +84,7 @@ _KIND_TO_SOURCE = {
     "api": "api", "db": "db", "file": "file",
     "github": "github", "arxiv": "arxiv",
     "rss": "web", "wikipedia": "web", "stackoverflow": "web",
-    "embedded": "app", "websearch": "web", "youtube": "web", "reddit": "web",
+    "embedded": "app", "websearch": "web", "youtube": "web", "reddit": "web", "linkedin": "web", "twitter": "web", "medium": "web",
 }
 
 
@@ -109,7 +112,7 @@ def decide(intent, criteria=None):
 
     if intent.kind in ("api", "file", "mobile_app", "github",
                        "arxiv", "rss", "wikipedia", "stackoverflow", "embedded",
-                       "youtube", "reddit"):
+                       "youtube", "reddit", "linkedin", "twitter", "medium"):
         return [Decision(intent.kind, intent.target, {},
                          f"Connecteur {intent.kind} détecté")]
 
