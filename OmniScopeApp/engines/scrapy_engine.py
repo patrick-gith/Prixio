@@ -10,7 +10,6 @@ from .base import BaseEngine, CrawlResult
 
 
 _SPIDER_SCRIPT = r'''
-import json
 import scrapy
 from scrapy.crawler import CrawlerProcess
 
@@ -25,6 +24,13 @@ class OneShot(scrapy.Spider):
         "USER_AGENT": "OmniScope/1.0 (+https://prixio.app)",
         "LOG_LEVEL": "ERROR",
         "TELNETCONSOLE_ENABLED": False,
+        "FEEDS": {{
+            OUTPUT: {{
+                "format": "json",
+                "encoding": "utf8",
+                "overwrite": True,
+            }}
+        }},
     }}
     def parse(self, response):
         yield {{

@@ -134,3 +134,4 @@ elasticsearch==8.15.1
 cassandra-driver==3.29.1
 browserforge==1.2.3
 w3lib==2.1.2
+Twisted==24.7.0
