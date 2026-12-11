@@ -1,0 +1,24 @@
+{
+  "id": "vDDc7hzk5Y8ORi0",
+  "unique_key": "https://www.linkedin.com/jobs/view/4493811808",
+  "order_no": null,
+  "handled_at": "2026-12-11 11:43:45.417433+00:00",
+  "request": {
+    "url": "https://www.linkedin.com/jobs/view/4493811808/",
+    "method": "GET",
+    "headers": {},
+    "payload": null,
+    "user_data": {
+      "__crawlee": {
+        "state": 3,
+        "sessionRotationCount": 1
+      }
+    },
+    "retry_count": 0,
+    "no_retry": false,
+    "loaded_url": "https://www.linkedin.com/jobs/view/4493811808/",
+    "handled_at": "2026-12-11 11:43:45.417433+00:00",
+    "unique_key": "https://www.linkedin.com/jobs/view/4493811808",
+    "id": "vDDc7hzk5Y8ORi0"
+  }
+}

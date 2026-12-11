@@ -1,81 +1,67 @@
-{% extends "base.html" %}
-{% load i18n static %}
-{% block head_title %}OmniScope · {{ alert.name }}{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'css/omni.css' %}">{% endblock %}
-
 {% block content %}
 <div class="anim-fade-up">
-  <a href="{% url 'OmniScopeApp:alerts_home' %}" style="font-size:13px;color:var(--muted);text-decoration:none;">
+  <a href="{% url 'OmniScopeApp:alerts_home' %}" style="font-size:12px;color:var(--muted);text-decoration:none;">
     <i class="fas fa-arrow-left"></i> Toutes les alertes
   </a>
 
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin:12px 0 24px;">
-    <div>
-      <h1 style="font-size:26px;font-weight:900;letter-spacing:-.02em;margin:0 0 8px;">{{ alert.name }}</h1>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <span class="badge badge-{% if alert.is_active %}success{% else %}danger{% endif %}">
-          {% if alert.is_active %}Active{% else %}Inactive{% endif %}
-        </span>
-        <span class="badge badge-primary">{{ alert.get_frequency_display }}</span>
-        <span class="badge badge-primary">{{ alert.get_channel_display }}</span>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 14px;">
+    <div style="min-width:0;flex:1;">
+      <h1 style="font-size:20px;font-weight:900;letter-spacing:-.02em;margin:0 0 4px;">{{ alert.name }}</h1>
+      <div style="display:flex;gap:5px;flex-wrap:wrap;">
+        <span class="badge badge-{% if alert.is_active %}success{% else %}danger{% endif %}" style="font-size:10px;">{% if alert.is_active %}● Active{% else %}○ Inactive{% endif %}</span>
+        <span class="badge badge-primary" style="font-size:10px;">{{ alert.get_frequency_display }}</span>
+        <span class="badge badge-primary" style="font-size:10px;">{{ alert.get_channel_display }}</span>
       </div>
     </div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <form method="post" action="{% url 'OmniScopeApp:alert_test' alert.pk %}" style="margin:0;">
-        {% csrf_token %}
-        <button class="btn btn-primary btn-sm"><i class="fas fa-play"></i> Tester</button>
+    <div style="display:flex;gap:6px;">
+      <form method="post" action="{% url 'OmniScopeApp:alert_test' alert.pk %}" style="margin:0;">{% csrf_token %}
+        <button class="btn btn-primary btn-sm" style="font-size:11px;"><i class="fas fa-play"></i> Test</button>
       </form>
-      <form method="post" action="{% url 'OmniScopeApp:alert_toggle' alert.pk %}" style="margin:0;">
-        {% csrf_token %}
-        <button class="btn btn-secondary btn-sm">
-          {% if alert.is_active %}<i class="fas fa-pause"></i> Désactiver{% else %}<i class="fas fa-play"></i> Activer{% endif %}
+      <form method="post" action="{% url 'OmniScopeApp:alert_toggle' alert.pk %}" style="margin:0;">{% csrf_token %}
+        <button class="btn btn-secondary btn-sm" style="font-size:11px;">
+          {% if alert.is_active %}<i class="fas fa-pause"></i>{% else %}<i class="fas fa-play"></i>{% endif %}
         </button>
       </form>
-      <form method="post" action="{% url 'OmniScopeApp:alert_delete' alert.pk %}" style="margin:0;" onsubmit="return confirm('Supprimer cette alerte ?');">
-        {% csrf_token %}
-        <button class="btn btn-secondary btn-sm" style="color:var(--danger);"><i class="fas fa-trash"></i></button>
+      <form method="post" action="{% url 'OmniScopeApp:alert_delete' alert.pk %}" style="margin:0;" onsubmit="return confirm('Supprimer ?');">{% csrf_token %}
+        <button class="btn btn-secondary btn-sm" style="color:var(--danger);font-size:11px;"><i class="fas fa-trash"></i></button>
       </form>
     </div>
   </div>
 
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;">
-    <!-- Config -->
-    <div class="omni-finding">
-      <h3 style="font-size:14px;font-weight:800;margin:0 0 16px;"><i class="fas fa-sliders" style="color:var(--brand);"></i> Configuration</h3>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;">
-        <div><span style="color:var(--muted);">Pertinence min</span><div style="font-weight:700;">{{ alert.min_relevance }}</div></div>
-        <div><span style="color:var(--muted);">Fiabilité min</span><div style="font-weight:700;">{{ alert.min_reliability }}</div></div>
-        <div><span style="color:var(--muted);">Conflits seulement</span><div style="font-weight:700;">{{ alert.only_conflicts|yesno:"Oui,Non" }}</div></div>
-        <div><span style="color:var(--muted);">Dernière vérif.</span><div style="font-weight:700;">{{ alert.last_checked_at|default:"Jamais"|date:"d/m/Y H:i" }}</div></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;">
+    <div class="omni-finding" style="padding:14px 18px;">
+      <h3 style="font-size:13px;font-weight:800;margin:0 0 12px;"><i class="fas fa-sliders" style="color:var(--brand);"></i> Configuration</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:12px;">
+        <div><span style="color:var(--muted);font-size:10px;">Pertinence</span><div style="font-weight:700;">{{ alert.min_relevance }}</div></div>
+        <div><span style="color:var(--muted);font-size:10px;">Fiabilité</span><div style="font-weight:700;">{{ alert.min_reliability }}</div></div>
+        <div><span style="color:var(--muted);font-size:10px;">Conflits</span><div style="font-weight:700;">{{ alert.only_conflicts|yesno:"Oui,Non" }}</div></div>
+        <div><span style="color:var(--muted);font-size:10px;">Dernière vérif.</span><div style="font-weight:700;font-size:11px;">{{ alert.last_checked_at|default:"Jamais"|date:"d/m/Y H:i" }}</div></div>
       </div>
       {% if alert.source_query %}
-        <a href="{% url 'OmniScopeApp:query_detail' alert.source_query.pk %}" class="btn btn-secondary btn-sm" style="margin-top:16px;">
-          <i class="fas fa-eye"></i> Voir la recherche source
+        <a href="{% url 'OmniScopeApp:query_detail' alert.source_query.pk %}" class="btn btn-secondary btn-sm" style="margin-top:12px;font-size:11px;">
+          <i class="fas fa-eye"></i> Recherche source
         </a>
       {% endif %}
     </div>
 
-    <!-- Historique -->
-    <div class="omni-finding">
-      <h3 style="font-size:14px;font-weight:800;margin:0 0 16px;"><i class="fas fa-history" style="color:var(--brand);"></i> Historique</h3>
+    <div class="omni-finding" style="padding:14px 18px;">
+      <h3 style="font-size:13px;font-weight:800;margin:0 0 12px;"><i class="fas fa-history" style="color:var(--brand);"></i> Historique</h3>
       {% if notifications %}
-        <div style="display:flex;flex-direction:column;gap:8px;max-height:400px;overflow-y:auto;">
+        <div style="display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto;">
           {% for n in notifications %}
-            <div style="padding:10px 12px;background:var(--surface-hover);border-radius:8px;font-size:12px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-                <span style="font-weight:700;">{{ n.sent_at|date:"d/m/Y H:i" }}</span>
-                <span class="badge badge-{% if n.success %}success{% else %}danger{% endif %}">
-                  {% if n.success %}✓{% else %}✗{% endif %}
-                </span>
+            <div style="padding:8px 10px;background:var(--surface-hover);border-radius:6px;font-size:11px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+                <span style="font-weight:700;">{{ n.sent_at|date:"d/m H:i" }}</span>
+                <span class="badge badge-{% if n.success %}success{% else %}danger{% endif %}" style="font-size:9px;">{% if n.success %}✓{% else %}✗{% endif %}</span>
               </div>
               <div style="color:var(--muted);">{{ n.new_findings_count }} nouveau(x){% if n.conflicts_count %} · {{ n.conflicts_count }} conflit(s){% endif %}</div>
             </div>
           {% endfor %}
         </div>
       {% else %}
-        <div style="text-align:center;padding:32px;color:var(--muted);font-size:13px;">
-          <i class="fas fa-inbox" style="font-size:32px;opacity:.3;display:block;margin-bottom:12px;"></i>
-          Aucune notification pour l'instant.
+        <div style="text-align:center;padding:24px;color:var(--muted);font-size:12px;">
+          <i class="fas fa-inbox" style="font-size:26px;opacity:.3;display:block;margin-bottom:8px;"></i>
+          Aucune notification.
         </div>
       {% endif %}
     </div>

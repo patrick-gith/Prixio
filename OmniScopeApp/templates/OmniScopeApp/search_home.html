@@ -1,130 +1,94 @@
-{% extends "base.html" %}
-{% load i18n static %}
-{% block head_title %}OmniScope · Recherche universelle{% endblock %}
-
-{% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/omni.css' %}">
-{% endblock %}
-
 {% block content %}
 <div class="anim-fade-up">
 
-  <!-- HERO -->
-  <div class="omni-hero">
-    <div class="section-eyebrow" style="display:inline-flex;">
+  <!-- HERO COMPACT -->
+  <div class="omni-hero" style="padding:24px 20px;margin-bottom:14px;">
+    <div class="section-eyebrow" style="display:inline-flex;font-size:10.5px;">
       <i class="fas fa-globe"></i> OmniScope
     </div>
-    <h1>Explorez tout le web.<br>Une seule requête.</h1>
-    <p>URL, question libre, application, API, base de données — le routeur cognitif choisit automatiquement la meilleure stratégie parmi 20 moteurs.</p>
+    <h1 style="font-size:22px;line-height:1.15;margin:6px 0 6px;">Explorez tout le web.<br>Une seule requête.</h1>
+    <p style="font-size:12px;max-width:560px;">URL, question, app, API, DB — le routeur cognitif choisit parmi 20 moteurs.</p>
   </div>
 
   <!-- SEARCH FORM -->
-  <div class="omni-glass omni-search-form">
+  <div class="omni-glass omni-search-form" style="padding:18px;">
     <form method="post" action="{% url 'OmniScopeApp:submit_search' %}" id="omniSearchForm">
       {% csrf_token %}
 
-      <div class="omni-search-input-wrap">
+      <div class="omni-search-input-wrap" style="margin-bottom:12px;">
         <i class="fas fa-magnifying-glass icon"></i>
         {{ form.raw_input }}
       </div>
 
-      <!-- PRESETS -->
+      <!-- PRESETS (scroll horizontal) -->
       {% if presets %}
-      <div style="margin-bottom:16px;">
-        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:10px;">
+      <div style="margin-bottom:12px;">
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px;">
           <i class="fas fa-bolt" style="color:var(--brand);"></i> Questions prédéfinies
         </div>
-        <div class="omni-presets">
+        <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;">
           {% for p in presets %}
-            <button type="button" class="omni-preset-btn" data-preset-id="{{ p.pk }}">
-              <div class="cat">{{ p.get_category_display }}</div>
-              <div class="label">{{ p.label|truncatechars:50 }}</div>
+            <button type="button" class="omni-preset-btn" data-preset-id="{{ p.pk }}" style="flex-shrink:0;padding:8px 12px;min-width:140px;">
+              <div class="cat" style="font-size:9px;">{{ p.get_category_display }}</div>
+              <div class="label" style="font-size:11px;">{{ p.label|truncatechars:40 }}</div>
             </button>
           {% endfor %}
         </div>
       </div>
       {% endif %}
 
-      <!-- FILTERS ACCORDION -->
+      <!-- FILTERS ACCORDION (compact) -->
       <details class="omni-filters">
-        <summary>
+        <summary style="padding:8px 0;font-size:12px;">
           <i class="fas fa-sliders" style="color:var(--brand);"></i>
-          Critères de recherche avancée
+          Critères avancés
           <i class="fas fa-chevron-down chev"></i>
         </summary>
-        <div class="omni-filters-body">
-          <div class="omni-filter-group">
-            <label>Types de contenu</label>
-            <div class="omni-checkbox-list">{{ form.content_types }}</div>
-          </div>
-          <div class="omni-filter-group">
-            <label>Sources</label>
-            <div class="omni-checkbox-list">{{ form.source_types }}</div>
-          </div>
-          <div class="omni-filter-group">
-            <label>Formats</label>
-            <div class="omni-checkbox-list">{{ form.formats }}</div>
-          </div>
-          <div class="omni-filter-group">
-            <label>Profondeur</label>
-            {{ form.depth }}
-          </div>
-          <div class="omni-filter-group">
-            <label>Pertinence</label>
-            {{ form.relevance }}
-          </div>
-          <div class="omni-filter-group">
-            <label>Du</label>
-            {{ form.period_from }}
-          </div>
-          <div class="omni-filter-group">
-            <label>Au</label>
-            {{ form.period_to }}
-          </div>
-          <div class="omni-filter-group" style="grid-column: span 2;">
-            <label>Domaines autorisés</label>
-            {{ form.domains }}
-          </div>
-          <div class="omni-filter-group">
-            <label>Budget CPU (ms)</label>
-            {{ form.max_cost_ms }}
-          </div>
+        <div class="omni-filters-body" style="gap:10px;padding:10px 0;">
+          <div class="omni-filter-group"><label style="font-size:10px;">Contenu</label><div class="omni-checkbox-list">{{ form.content_types }}</div></div>
+          <div class="omni-filter-group"><label style="font-size:10px;">Sources</label><div class="omni-checkbox-list">{{ form.source_types }}</div></div>
+          <div class="omni-filter-group"><label style="font-size:10px;">Formats</label><div class="omni-checkbox-list">{{ form.formats }}</div></div>
+          <div class="omni-filter-group"><label style="font-size:10px;">Profondeur</label>{{ form.depth }}</div>
+          <div class="omni-filter-group"><label style="font-size:10px;">Pertinence</label>{{ form.relevance }}</div>
+          <div class="omni-filter-group"><label style="font-size:10px;">Du</label>{{ form.period_from }}</div>
+          <div class="omni-filter-group"><label style="font-size:10px;">Au</label>{{ form.period_to }}</div>
+          <div class="omni-filter-group" style="grid-column:span 2;"><label style="font-size:10px;">Domaines</label>{{ form.domains }}</div>
+          <div class="omni-filter-group"><label style="font-size:10px;">Budget (ms)</label>{{ form.max_cost_ms }}</div>
         </div>
       </details>
 
-      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-top:20px;">
-        <label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer;">
-          {{ form.for_ai }} <span>Préparer pour LLM / RAG</span>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;">
+          {{ form.for_ai }} <span>Pour LLM / RAG</span>
         </label>
-        <button type="submit" class="btn btn-primary" style="margin-left:auto;padding:14px 28px;font-size:15px;">
-          <i class="fas fa-rocket"></i> Lancer l'analyse
+        <button type="submit" class="btn btn-primary" style="margin-left:auto;padding:10px 20px;font-size:13px;">
+          <i class="fas fa-rocket"></i> Lancer
         </button>
       </div>
-
     </form>
   </div>
 
   <!-- RECENT SEARCHES -->
   {% if recent_queries %}
-  <div style="max-width:900px;margin:40px auto 0;">
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-      <h2 style="font-size:16px;font-weight:800;margin:0;">Recherches récentes</h2>
-      <span style="font-size:12px;color:var(--muted);">{{ recent_queries|length }} requête(s)</span>
+  <div style="max-width:900px;margin:20px auto 0;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+      <h2 style="font-size:13px;font-weight:800;margin:0;">Récentes</h2>
+      <span style="font-size:11px;color:var(--muted);">{{ recent_queries|length }}</span>
     </div>
-    <div style="display:flex;flex-direction:column;gap:8px;">
+    <div style="display:flex;flex-direction:column;gap:4px;">
       {% for q in recent_queries %}
         <a href="{% url 'OmniScopeApp:query_detail' q.pk %}" class="card card-hover"
-           style="text-decoration:none;color:inherit;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 18px;">
-          <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
-            <div style="width:36px;height:36px;border-radius:10px;background:var(--brand-soft);color:var(--brand);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
-              <i class="fas fa-magnifying-glass" style="font-size:13px;"></i>
+           style="text-decoration:none;color:inherit;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+            <div style="width:28px;height:28px;border-radius:8px;background:var(--brand-soft);color:var(--brand);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <i class="fas fa-magnifying-glass" style="font-size:11px;"></i>
             </div>
             <div style="min-width:0;">
-              <div style="font-weight:700;font-size:14px;" class="truncate">{{ q.raw_input|truncatechars:80 }}</div>
-              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">{{ q.created_at|date:"d/m/Y · H:i" }}</div>
+              <div style="font-weight:700;font-size:12.5px;" class="truncate">{{ q.raw_input|truncatechars:70 }}</div>
+              <div style="font-size:10.5px;color:var(--muted);">{{ q.created_at|date:"d/m H:i" }}</div>
             </div>
           </div>
-          <span class="badge badge-{% if q.status == 'done' %}success{% elif q.status == 'failed' %}danger{% elif q.status == 'partial' %}warning{% else %}primary{% endif %}">
+          <span class="badge badge-{% if q.status == 'done' %}success{% elif q.status == 'failed' %}danger{% elif q.status == 'partial' %}warning{% else %}primary{% endif %}" style="font-size:9.5px;">
             {{ q.get_status_display }}
           </span>
         </a>
@@ -134,37 +98,4 @@
   {% endif %}
 
 </div>
-{% endblock %}
-
-{% block extra_body %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-  const presetBtns = document.querySelectorAll('[data-preset-id]');
-  const rawInput = document.getElementById('id_raw_input');
-  presetBtns.forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const id = btn.dataset.presetId;
-      try {
-        const r = await fetch(`/omni/preset/${id}/`);
-        if (!r.ok) return;
-        const data = await r.json();
-        if (rawInput && data.prompt_template) {
-          rawInput.value = data.prompt_template;
-          rawInput.focus();
-          rawInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-        if (data.default_criteria) {
-          for (const [k, v] of Object.entries(data.default_criteria)) {
-            const el = document.getElementById('id_' + k);
-            if (el && v != null) {
-              if (el.type === 'checkbox') el.checked = !!v;
-              else el.value = v;
-            }
-          }
-        }
-      } catch {}
-    });
-  });
-});
-</script>
 {% endblock %}
