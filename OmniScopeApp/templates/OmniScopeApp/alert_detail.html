@@ -1,75 +1,84 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n static %}
 {% block head_title %}OmniScope · {{ alert.name }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/omni.css' %}">{% endblock %}
 
 {% block content %}
 <div class="anim-fade-up">
-  <div class="row-between" style="margin-bottom:18px;">
+  <a href="{% url 'OmniScopeApp:alerts_home' %}" style="font-size:13px;color:var(--muted);text-decoration:none;">
+    <i class="fas fa-arrow-left"></i> Toutes les alertes
+  </a>
+
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin:12px 0 24px;">
     <div>
-      <a href="{% url 'OmniScopeApp:alerts_home' %}" class="text-muted" style="font-size:13px;text-decoration:none;">
-        <i class="fas fa-arrow-left"></i> Toutes les alertes
-      </a>
-      <h1 style="font-size:22px;font-weight:800;margin:6px 0 0;">{{ alert.name }}</h1>
+      <h1 style="font-size:26px;font-weight:900;letter-spacing:-.02em;margin:0 0 8px;">{{ alert.name }}</h1>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <span class="badge badge-{% if alert.is_active %}success{% else %}danger{% endif %}">
+          {% if alert.is_active %}Active{% else %}Inactive{% endif %}
+        </span>
+        <span class="badge badge-primary">{{ alert.get_frequency_display }}</span>
+        <span class="badge badge-primary">{{ alert.get_channel_display }}</span>
+      </div>
     </div>
-    <div style="display:flex;gap:6px;">
-      <form method="post" action="{% url 'OmniScopeApp:alert_test' alert.pk %}" style="display:inline;">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <form method="post" action="{% url 'OmniScopeApp:alert_test' alert.pk %}" style="margin:0;">
         {% csrf_token %}
-        <button class="btn btn-secondary btn-sm"><i class="fas fa-play"></i> Tester</button>
+        <button class="btn btn-primary btn-sm"><i class="fas fa-play"></i> Tester</button>
       </form>
-      <form method="post" action="{% url 'OmniScopeApp:alert_toggle' alert.pk %}" style="display:inline;">
+      <form method="post" action="{% url 'OmniScopeApp:alert_toggle' alert.pk %}" style="margin:0;">
         {% csrf_token %}
         <button class="btn btn-secondary btn-sm">
           {% if alert.is_active %}<i class="fas fa-pause"></i> Désactiver{% else %}<i class="fas fa-play"></i> Activer{% endif %}
         </button>
       </form>
-      <form method="post" action="{% url 'OmniScopeApp:alert_delete' alert.pk %}" style="display:inline;" onsubmit="return confirm('Supprimer cette alerte ?');">
+      <form method="post" action="{% url 'OmniScopeApp:alert_delete' alert.pk %}" style="margin:0;" onsubmit="return confirm('Supprimer cette alerte ?');">
         {% csrf_token %}
         <button class="btn btn-secondary btn-sm" style="color:var(--danger);"><i class="fas fa-trash"></i></button>
       </form>
     </div>
   </div>
 
-  <div class="card" style="margin-bottom:16px;">
-    <div class="row-between" style="margin-bottom:10px;">
-      <div style="font-weight:800;">Configuration</div>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;font-size:13px;">
-      <div><span class="text-muted">Fréquence :</span> {{ alert.get_frequency_display }}</div>
-      <div><span class="text-muted">Canal :</span> {{ alert.get_channel_display }}</div>
-      <div><span class="text-muted">Pertinence min :</span> {{ alert.min_relevance }}</div>
-      <div><span class="text-muted">Fiabilité min :</span> {{ alert.min_reliability }}</div>
-      <div><span class="text-muted">Conflits uniquement :</span> {{ alert.only_conflicts|yesno:"oui,non" }}</div>
-      <div><span class="text-muted">Dernière vérif. :</span> {{ alert.last_checked_at|default:"jamais"|date:"d/m/Y H:i" }}</div>
-    </div>
-    {% if alert.source_query %}
-      <div style="margin-top:12px;">
-        <a href="{% url 'OmniScopeApp:query_detail' alert.source_query.pk %}" class="btn btn-secondary btn-sm">
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;">
+    <!-- Config -->
+    <div class="omni-finding">
+      <h3 style="font-size:14px;font-weight:800;margin:0 0 16px;"><i class="fas fa-sliders" style="color:var(--brand);"></i> Configuration</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;">
+        <div><span style="color:var(--muted);">Pertinence min</span><div style="font-weight:700;">{{ alert.min_relevance }}</div></div>
+        <div><span style="color:var(--muted);">Fiabilité min</span><div style="font-weight:700;">{{ alert.min_reliability }}</div></div>
+        <div><span style="color:var(--muted);">Conflits seulement</span><div style="font-weight:700;">{{ alert.only_conflicts|yesno:"Oui,Non" }}</div></div>
+        <div><span style="color:var(--muted);">Dernière vérif.</span><div style="font-weight:700;">{{ alert.last_checked_at|default:"Jamais"|date:"d/m/Y H:i" }}</div></div>
+      </div>
+      {% if alert.source_query %}
+        <a href="{% url 'OmniScopeApp:query_detail' alert.source_query.pk %}" class="btn btn-secondary btn-sm" style="margin-top:16px;">
           <i class="fas fa-eye"></i> Voir la recherche source
         </a>
-      </div>
-    {% endif %}
-  </div>
+      {% endif %}
+    </div>
 
-  <h2 style="font-size:15px;font-weight:800;margin:24px 0 10px;">Historique des notifications</h2>
-  {% if notifications %}
-    {% for n in notifications %}
-      <div class="card" style="margin-bottom:8px;">
-        <div class="row-between">
-          <div>
-            <div style="font-weight:700;font-size:13px;">
-              {{ n.sent_at|date:"d/m/Y H:i" }} · {{ n.new_findings_count }} nouveau(x)
-              {% if n.conflicts_count %}· {{ n.conflicts_count }} conflit(s){% endif %}
+    <!-- Historique -->
+    <div class="omni-finding">
+      <h3 style="font-size:14px;font-weight:800;margin:0 0 16px;"><i class="fas fa-history" style="color:var(--brand);"></i> Historique</h3>
+      {% if notifications %}
+        <div style="display:flex;flex-direction:column;gap:8px;max-height:400px;overflow-y:auto;">
+          {% for n in notifications %}
+            <div style="padding:10px 12px;background:var(--surface-hover);border-radius:8px;font-size:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <span style="font-weight:700;">{{ n.sent_at|date:"d/m/Y H:i" }}</span>
+                <span class="badge badge-{% if n.success %}success{% else %}danger{% endif %}">
+                  {% if n.success %}✓{% else %}✗{% endif %}
+                </span>
+              </div>
+              <div style="color:var(--muted);">{{ n.new_findings_count }} nouveau(x){% if n.conflicts_count %} · {{ n.conflicts_count }} conflit(s){% endif %}</div>
             </div>
-            <div class="text-muted" style="font-size:11px;">Canal : {{ n.channel }}</div>
-          </div>
-          <span class="badge badge-{% if n.success %}success{% else %}danger{% endif %}">
-            {% if n.success %}Envoyée{% else %}Échec{% endif %}
-          </span>
+          {% endfor %}
         </div>
-      </div>
-    {% endfor %}
-  {% else %}
-    <div class="card text-muted" style="text-align:center;padding:24px;">Aucune notification pour l'instant.</div>
-  {% endif %}
+      {% else %}
+        <div style="text-align:center;padding:32px;color:var(--muted);font-size:13px;">
+          <i class="fas fa-inbox" style="font-size:32px;opacity:.3;display:block;margin-bottom:12px;"></i>
+          Aucune notification pour l'instant.
+        </div>
+      {% endif %}
+    </div>
+  </div>
 </div>
 {% endblock %}

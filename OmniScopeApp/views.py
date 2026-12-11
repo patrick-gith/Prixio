@@ -34,10 +34,13 @@ def _encrypt_db_target(raw):
 
 @login_required
 def search_home(request):
+    from .models import PresetQuestion
     recent = SearchQuery.objects.filter(user=request.user)[:10]
+    presets = PresetQuestion.objects.filter(is_active=True).order_by("category", "order", "label")
     return render(request, "OmniScopeApp/search_home.html", {
         "form": SearchQueryForm(),
         "recent_queries": recent,
+        "presets": presets,
     })
 
 

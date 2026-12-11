@@ -1,207 +1,218 @@
 {% extends "base.html" %}
-{% load i18n humanize %}
+{% load i18n humanize static %}
 {% block head_title %}OmniScope · {{ query.raw_input|truncatechars:50 }}{% endblock %}
 
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/omni.css' %}">
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
-<style>
-.kpi-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin-bottom:20px; }
-.kpi { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; }
-.kpi .v { font-size:26px; font-weight:800; letter-spacing:-.02em; }
-.kpi .l { font-size:11px; color:var(--muted); text-transform:uppercase; font-weight:700; letter-spacing:.05em; margin-top:2px; }
-.charts-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:16px; margin-bottom:20px; }
-.chart-card { padding:16px; }
-.chart-card canvas { max-height:220px; }
-.tabs { display:flex; gap:4px; margin-bottom:14px; border-bottom:1px solid var(--border); overflow-x:auto; }
-.tab { background:transparent; border:0; padding:10px 14px; font-weight:700; font-size:13px; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; }
-.tab.active { color:var(--brand); border-color:var(--brand); }
-.filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
-.filters select, .filters input { padding:8px 12px; border:1px solid var(--border); border-radius:9px; font-size:13px; background:var(--surface); color:var(--text); }
-.conflict-card { border-left:3px solid var(--danger); padding-left:12px; margin-bottom:10px; }
-.fact-row { display:flex; gap:8px; padding:6px 0; border-bottom:1px dashed var(--border); font-size:13px; }
-.fact-row .e { font-weight:700; min-width:120px; }
-.fact-row .a { color:var(--muted); min-width:100px; }
-.side-panel { position:fixed; right:0; top:var(--header-height); bottom:0; width:420px; max-width:100%; background:var(--surface); border-left:1px solid var(--border); padding:20px; overflow-y:auto; transform:translateX(100%); transition:transform .3s var(--ease-smooth); z-index:50; box-shadow:-12px 0 32px rgba(0,0,0,.1); }
-.side-panel.open { transform:translateX(0); }
-.hidden { display:none !important; }
-.compare-bar { background:var(--brand-soft); padding:10px 16px; border-radius:12px; margin-bottom:14px; display:none; align-items:center; gap:12px; }
-.compare-bar.active { display:flex; }
-.compare-bar button { background:var(--brand); color:white; border:0; padding:6px 12px; border-radius:8px; cursor:pointer; font-weight:700; font-size:12px; }
-.pagination { display:flex; gap:6px; justify-content:center; margin-top:16px; }
-.pagination button { padding:6px 10px; border-radius:6px; border:1px solid var(--border); background:var(--surface); cursor:pointer; }
-.pagination button.active { background:var(--brand); color:white; border-color:var(--brand); }
-@media (max-width:768px) { .side-panel { width:100%; } }
-</style>
 {% endblock %}
 
 {% block content %}
 <div class="anim-fade-up">
-  <!-- Header -->
-  <div class="row-between" style="margin-bottom:18px;">
-    <div style="min-width:0;">
-      <a href="{% url 'OmniScopeApp:search_home' %}" class="text-muted" style="font-size:13px;text-decoration:none;">
-        <i class="fas fa-arrow-left"></i> Nouvelle recherche
-      </a>
-      <h1 style="font-size:22px;font-weight:800;margin:6px 0 0;" class="clamp-2">{{ query.raw_input }}</h1>
-      <div class="text-muted" style="font-size:12px;margin-top:4px;">
-        {{ query.created_at|date:"d/m/Y H:i" }} · {{ query.get_status_display }}
-      </div>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <a href="?format=json" class="btn btn-secondary btn-sm"><i class="fas fa-file-code"></i> JSON</a>
-      <a href="?format=csv" class="btn btn-secondary btn-sm"><i class="fas fa-file-csv"></i> CSV</a>
-      <a href="?format=md" class="btn btn-secondary btn-sm"><i class="fas fa-file-lines"></i> MD</a>
-      <a href="?format=pdf" class="btn btn-primary btn-sm"><i class="fas fa-file-pdf"></i> PDF</a>
-      <button onclick="document.getElementById('alertModal').style.display='flex'" class="btn btn-primary btn-sm"><i class="fas fa-bell"></i> Alerte</button>
+
+  <!-- HEADER -->
+  <div style="margin-bottom:20px;">
+    <a href="{% url 'OmniScopeApp:search_home' %}" style="font-size:13px;color:var(--muted);text-decoration:none;">
+      <i class="fas fa-arrow-left"></i> Nouvelle recherche
+    </a>
+    <h1 style="font-size:24px;font-weight:900;margin:8px 0 4px;letter-spacing:-.02em;" class="clamp-2">{{ query.raw_input }}</h1>
+    <div style="font-size:12px;color:var(--muted);">
+      {{ query.created_at|date:"d/m/Y · H:i" }}
+      <span style="margin:0 6px;">·</span>
+      <span class="badge badge-{% if query.status == 'done' %}success{% elif query.status == 'failed' %}danger{% elif query.status == 'partial' %}warning{% else %}primary{% endif %}">
+        {{ query.get_status_display }}
+      </span>
     </div>
   </div>
 
-  <!-- KPI cards -->
-  <div class="kpi-grid">
-    <div class="kpi"><div class="v">{{ kpis.findings }}</div><div class="l">Findings</div></div>
-    <div class="kpi"><div class="v" style="color:{% if kpis.conflicts %}var(--danger){% else %}var(--success){% endif %};">{{ kpis.conflicts }}</div><div class="l">Conflits</div></div>
-    <div class="kpi"><div class="v">{{ kpis.facts }}</div><div class="l">Faits</div></div>
-    <div class="kpi"><div class="v">{{ kpis.coverage }}%</div><div class="l">Couverture</div></div>
+  <!-- STICKY ACTIONS -->
+  <div class="omni-actions">
+    <a href="?format=json" class="btn btn-secondary btn-sm"><i class="fas fa-file-code"></i> JSON</a>
+    <a href="?format=csv" class="btn btn-secondary btn-sm"><i class="fas fa-file-csv"></i> CSV</a>
+    <a href="?format=md" class="btn btn-secondary btn-sm"><i class="fas fa-file-lines"></i> MD</a>
+    <a href="?format=pdf" class="btn btn-secondary btn-sm"><i class="fas fa-file-pdf"></i> PDF</a>
+    <button onclick="document.getElementById('alertModal').style.display='flex'" class="btn btn-primary btn-sm" style="margin-left:auto;">
+      <i class="fas fa-bell"></i> Créer une alerte
+    </button>
   </div>
 
-  <!-- Synthèse -->
+  <!-- KPI -->
+  <div class="omni-kpi-grid">
+    <div class="omni-kpi">
+      <div class="kpi-icon"><i class="fas fa-lightbulb"></i></div>
+      <div class="kpi-value">{{ kpis.findings }}</div>
+      <div class="kpi-label">Findings</div>
+    </div>
+    <div class="omni-kpi {% if kpis.conflicts %}kpi-danger{% else %}kpi-success{% endif %}">
+      <div class="kpi-icon"><i class="fas fa-triangle-exclamation"></i></div>
+      <div class="kpi-value">{{ kpis.conflicts }}</div>
+      <div class="kpi-label">Conflits</div>
+    </div>
+    <div class="omni-kpi kpi-warning">
+      <div class="kpi-icon"><i class="fas fa-database"></i></div>
+      <div class="kpi-value">{{ kpis.facts }}</div>
+      <div class="kpi-label">Faits extraits</div>
+    </div>
+    <div class="omni-kpi {% if kpis.coverage >= 80 %}kpi-success{% elif kpis.coverage >= 50 %}kpi-warning{% else %}kpi-danger{% endif %}">
+      <div class="kpi-icon"><i class="fas fa-signal"></i></div>
+      <div class="kpi-value">{{ kpis.coverage }}%</div>
+      <div class="kpi-label">Couverture</div>
+    </div>
+  </div>
+
+  <!-- SYNTHESIS -->
   {% if synthesis %}
-    <div class="card" style="margin-bottom:20px;padding:18px;">
-      <div class="text-muted" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">
-        <i class="fas fa-wand-magic-sparkles"></i> Synthèse
-      </div>
-      <div style="font-size:14px;line-height:1.6;">{{ synthesis|linebreaksbr }}</div>
+  <div class="omni-synthesis">
+    <div class="label">
+      <i class="fas fa-wand-magic-sparkles"></i> Synthèse générée par IA
     </div>
+    <div class="content">{{ synthesis|linebreaksbr }}</div>
+  </div>
   {% endif %}
 
-  <!-- Charts -->
+  <!-- CHARTS -->
   {% if findings %}
-    <div class="charts-grid">
-      <div class="card chart-card">
-        <div class="text-muted" style="font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:10px;">Répartition par source</div>
-        <canvas id="chartSource"></canvas>
-      </div>
-      <div class="card chart-card">
-        <div class="text-muted" style="font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:10px;">Distribution des scores</div>
-        <canvas id="chartScore"></canvas>
-      </div>
+  <div class="omni-charts">
+    <div class="omni-chart-card">
+      <div class="chart-title"><i class="fas fa-chart-pie" style="color:var(--brand);"></i> Répartition par source</div>
+      <canvas id="chartSource"></canvas>
     </div>
+    <div class="omni-chart-card">
+      <div class="chart-title"><i class="fas fa-chart-bar" style="color:var(--brand);"></i> Distribution des scores</div>
+      <canvas id="chartScore"></canvas>
+    </div>
+  </div>
   {% endif %}
 
-  <!-- Tabs -->
-  <div class="tabs">
-    <button class="tab active" data-tab="all">Tout ({{ findings|length }})</button>
-    <button class="tab" data-tab="source">Par source</button>
-    <button class="tab" data-tab="score">Par score</button>
-    {% if conflicts %}<button class="tab" data-tab="conflicts">Conflits ({{ conflicts|length }})</button>{% endif %}
-    {% if facts %}<button class="tab" data-tab="facts">Faits ({{ facts|length }})</button>{% endif %}
-    <button class="tab" data-tab="coverage">Couverture</button>
+  <!-- TABS -->
+  <div class="omni-tabs">
+    <button class="omni-tab active" data-tab="all"><i class="fas fa-list"></i> Tout ({{ findings|length }})</button>
+    <button class="omni-tab" data-tab="source"><i class="fas fa-network-wired"></i> Par source</button>
+    <button class="omni-tab" data-tab="score"><i class="fas fa-sort-amount-down"></i> Par score</button>
+    {% if conflicts %}<button class="omni-tab" data-tab="conflicts"><i class="fas fa-triangle-exclamation"></i> Conflits ({{ conflicts|length }})</button>{% endif %}
+    {% if facts %}<button class="omni-tab" data-tab="facts"><i class="fas fa-database"></i> Faits ({{ facts|length }})</button>{% endif %}
+    <button class="omni-tab" data-tab="coverage"><i class="fas fa-signal"></i> Couverture</button>
   </div>
 
-  <!-- Filtres -->
-  <div class="filters">
-    <select id="fConfidence">
+  <!-- FILTERS -->
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+    <select id="fConfidence" class="form-input" style="width:auto;padding:8px 12px;font-size:13px;">
       <option value="">Toutes confidences</option>
       <option value="high">Haute</option>
       <option value="medium">Moyenne</option>
       <option value="low">Basse</option>
     </select>
-    <select id="fReliability">
+    <select id="fReliability" class="form-input" style="width:auto;padding:8px 12px;font-size:13px;">
       <option value="">Toute fiabilité</option>
       <option value="80">≥ 80</option>
       <option value="60">≥ 60</option>
       <option value="40">≥ 40</option>
     </select>
-    <input type="text" id="fSearch" placeholder="Rechercher dans les titres..." style="flex:1;min-width:180px;">
+    <input type="text" id="fSearch" placeholder="Rechercher..." class="form-input" style="flex:1;min-width:180px;padding:8px 12px;font-size:13px;">
   </div>
 
-  <!-- Compare bar -->
-  <div class="compare-bar" id="compareBar">
-    <span id="compareCount">0</span> résultat(s) sélectionné(s) pour comparaison
-    <button onclick="window.omniCompare()">Comparer côte-à-côte</button>
-    <button onclick="window.omniClearCompare()" style="background:var(--muted);">Effacer</button>
+  <!-- COMPARE BAR -->
+  <div id="compareBar" style="display:none;background:var(--brand-soft);padding:10px 16px;border-radius:12px;margin-bottom:14px;align-items:center;gap:12px;">
+    <span><strong id="compareCount">0</strong> résultat(s) sélectionné(s)</span>
+    <button onclick="window.omniCompare()" class="btn btn-primary btn-sm"><i class="fas fa-columns"></i> Comparer</button>
+    <button onclick="window.omniClearCompare()" class="btn btn-secondary btn-sm" style="margin-left:auto;">Effacer</button>
   </div>
 
-  <!-- Panel : TOUT -->
+  <!-- PANEL : ALL -->
   <div id="tab-all" class="tab-panel">
     {% for f in findings %}
-      <div class="card finding-card" data-confidence="{{ f.confidence }}"
+      <div class="omni-finding {% if f.is_conflict %}is-conflict{% endif %}"
+           data-confidence="{{ f.confidence }}"
            data-reliability="{{ f.reliability_score|floatformat:0 }}"
-           data-title="{{ f.title|lower }}" style="margin-bottom:10px;">
-        <div class="row-between" style="margin-bottom:8px;">
-          <div style="display:flex;gap:10px;align-items:center;flex:1;min-width:0;">
-            <input type="checkbox" class="compare-check" data-id="{{ f.pk }}" style="width:18px;height:18px;">
-            <div class="score-ring" data-score="{{ f.relevance_score|floatformat:0 }}" style="width:52px;height:52px;">
-              <svg viewBox="0 0 68 68" style="width:52px;height:52px;"><circle class="track" cx="34" cy="34" r="30"></circle><circle class="fill" cx="34" cy="34" r="30"></circle></svg>
-              <span class="value" style="font-size:14px;">{{ f.relevance_score|floatformat:0 }}</span>
-            </div>
-            <div style="min-width:0;">
-              <div style="font-weight:700;font-size:14.5px;" class="truncate">{{ f.title }}</div>
-              <div class="text-muted" style="font-size:11.5px;">
-                Fiab. {{ f.reliability_score|floatformat:0 }} · Dispo {{ f.availability_score|floatformat:0 }}
-              </div>
+           data-title="{{ f.title|lower }}">
+        <div class="omni-finding-header">
+          <input type="checkbox" class="compare-check" data-id="{{ f.pk }}" style="width:18px;height:18px;margin-top:4px;cursor:pointer;">
+          <div class="score-ring" data-score="{{ f.relevance_score|floatformat:0 }}" style="width:52px;height:52px;">
+            <svg viewBox="0 0 68 68" style="width:52px;height:52px;"><circle class="track" cx="34" cy="34" r="30"></circle><circle class="fill" cx="34" cy="34" r="30"></circle></svg>
+            <span class="value" style="font-size:14px;">{{ f.relevance_score|floatformat:0 }}</span>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <h3 class="omni-finding-title truncate">{{ f.title }}</h3>
+            <div class="omni-finding-meta">
+              <span><i class="fas fa-robot"></i> Fiab. {{ f.reliability_score|floatformat:0 }}</span>
+              <span><i class="fas fa-signal"></i> Dispo {{ f.availability_score|floatformat:0 }}</span>
+              {% if f.category %}<span><i class="fas fa-tag"></i> {{ f.category }}</span>{% endif %}
+              {% if f.is_conflict %}<span style="color:var(--danger);"><i class="fas fa-triangle-exclamation"></i> Conflit</span>{% endif %}
             </div>
           </div>
           <span class="badge badge-{{ f.confidence_color }}">{{ f.get_confidence_display }}</span>
         </div>
-        {% if f.summary %}
-          <p style="margin:6px 0;font-size:13px;color:var(--text-soft);" class="clamp-2">{{ f.summary }}</p>
-        {% endif %}
-        <div style="margin-top:8px;font-size:12px;display:flex;gap:4px;flex-wrap:wrap;">
-          {% for s in f.sources.all|slice:":3" %}
-            <a href="{{ s.url }}" target="_blank" rel="noopener" class="badge badge-primary" style="text-decoration:none;">
-              <i class="fas fa-link"></i> {{ s.title|default:s.url|truncatechars:30 }}
-            </a>
-          {% endfor %}
+        {% if f.summary %}<p class="omni-finding-summary">{{ f.summary }}</p>{% endif %}
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <div class="omni-finding-sources" style="flex:1;">
+            {% for s in f.sources.all|slice:":3" %}
+              <a href="{{ s.url }}" target="_blank" rel="noopener" class="badge badge-primary" style="text-decoration:none;">
+                <i class="fas fa-link"></i> {{ s.title|default:s.url|truncatechars:30 }}
+              </a>
+            {% endfor %}
+          </div>
+          <button onclick='window.omniOpenDetail("{{ f.pk }}")' class="btn btn-secondary btn-sm">
+            <i class="fas fa-eye"></i> Détail
+          </button>
         </div>
-        <button onclick='window.omniOpenDetail("{{ f.pk }}")' class="btn btn-secondary btn-sm" style="margin-top:8px;">
-          <i class="fas fa-eye"></i> Détail
-        </button>
       </div>
     {% empty %}
-      <div class="card" style="text-align:center;padding:32px;color:var(--muted);">
-        <i class="fas fa-hourglass-half" style="font-size:22px;margin-bottom:10px;"></i>
-        <div>Analyse en cours… Les résultats apparaîtront automatiquement.</div>
+      <div class="omni-empty">
+        <i class="fas fa-hourglass-half"></i>
+        <h3>Analyse en cours…</h3>
+        <p>Les résultats apparaîtront automatiquement dès qu'ils seront prêts.</p>
       </div>
     {% endfor %}
   </div>
 
-  <!-- Panel : par source -->
+  <!-- PANEL : SOURCE -->
   <div id="tab-source" class="tab-panel hidden">
     {% regroup findings by sources.first as grouped %}
     {% for group in grouped %}
       {% if group.grouper %}
-        <div class="card" style="margin-bottom:12px;">
-          <div style="font-weight:700;margin-bottom:8px;">{{ group.grouper.url|truncatechars:80 }}</div>
-          <div style="font-size:12px;color:var(--muted);">{{ group.list|length }} finding(s)</div>
+        <div class="omni-finding">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div style="width:36px;height:36px;border-radius:10px;background:var(--brand-soft);color:var(--brand);display:flex;align-items:center;justify-content:center;">
+              <i class="fas fa-globe" style="font-size:13px;"></i>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:700;font-size:14px;" class="truncate">{{ group.grouper.url|truncatechars:80 }}</div>
+              <div style="font-size:11.5px;color:var(--muted);">{{ group.list|length }} finding(s)</div>
+            </div>
+          </div>
         </div>
       {% endif %}
     {% endfor %}
   </div>
 
-  <!-- Panel : par score -->
+  <!-- PANEL : SCORE -->
   <div id="tab-score" class="tab-panel hidden">
     {% for f in findings|dictsortreversed:"relevance_score" %}
-      <div class="card" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
-        <div style="min-width:0;">
-          <div style="font-weight:700;font-size:13.5px;" class="truncate">{{ f.title }}</div>
+      <div class="omni-finding" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-weight:700;font-size:14px;" class="truncate">{{ f.title }}</div>
         </div>
-        <span class="badge badge-primary">Pert. {{ f.relevance_score|floatformat:0 }}</span>
+        <div style="display:flex;gap:8px;">
+          <span class="badge badge-primary">Pert. {{ f.relevance_score|floatformat:0 }}</span>
+          <span class="badge badge-{{ f.confidence_color }}">{{ f.get_confidence_display }}</span>
+        </div>
       </div>
     {% endfor %}
   </div>
 
-  <!-- Panel : conflits -->
+  <!-- PANEL : CONFLICTS -->
   {% if conflicts %}
   <div id="tab-conflicts" class="tab-panel hidden">
     {% regroup conflicts by conflict_group as groups %}
     {% for group in groups %}
-      <div class="card" style="margin-bottom:12px;">
-        <div class="text-muted" style="font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:8px;">{{ group.grouper }}</div>
+      <div class="omni-finding" style="border-left-color:var(--danger);">
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--danger);margin-bottom:10px;">
+          <i class="fas fa-triangle-exclamation"></i> {{ group.grouper }}
+        </div>
         {% for fa in group.list %}
-          <div class="conflict-card">
+          <div style="padding:10px;border-left:2px solid var(--danger);background:var(--danger-soft);border-radius:0 8px 8px 0;margin-bottom:6px;">
             <div style="font-weight:700;font-size:13px;">{{ fa.value }}</div>
-            <div class="text-muted" style="font-size:11px;">confiance {{ fa.confidence|floatformat:2 }}</div>
+            <div style="font-size:11px;color:var(--muted);">Confiance {{ fa.confidence|floatformat:2 }}</div>
           </div>
         {% endfor %}
       </div>
@@ -209,128 +220,141 @@
   </div>
   {% endif %}
 
-  <!-- Panel : faits -->
+  <!-- PANEL : FACTS -->
   {% if facts %}
   <div id="tab-facts" class="tab-panel hidden">
-    <div class="card" style="padding:0;">
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;">
       {% for fa in facts|slice:":100" %}
-        <div class="fact-row" style="padding:8px 16px;">
-          <span class="e">{{ fa.entity|truncatechars:25 }}</span>
-          <span class="a">{{ fa.attribute|truncatechars:20 }}</span>
-          <span style="flex:1;">{{ fa.value|truncatechars:60 }}</span>
-          {% if fa.is_conflict %}<span class="badge badge-danger">conflit</span>{% endif %}
+        <div style="display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px;{% if forloop.last %}border-bottom:0;{% endif %}">
+          <span style="font-weight:700;min-width:120px;color:var(--text);">{{ fa.entity|truncatechars:25 }}</span>
+          <span style="color:var(--muted);min-width:100px;">{{ fa.attribute|truncatechars:20 }}</span>
+          <span style="flex:1;color:var(--text-soft);">{{ fa.value|truncatechars:60 }}</span>
+          {% if fa.is_conflict %}<span class="badge badge-danger">Conflit</span>{% endif %}
         </div>
       {% endfor %}
     </div>
   </div>
   {% endif %}
 
-  <!-- Panel : couverture -->
+  <!-- PANEL : COVERAGE -->
   <div id="tab-coverage" class="tab-panel hidden">
-    <div class="card">
-      <h3 style="font-size:14px;font-weight:800;margin:0 0 10px;">Couverture & limites</h3>
+    <div class="omni-finding">
+      <h3 style="font-size:15px;font-weight:800;margin:0 0 16px;"><i class="fas fa-signal" style="color:var(--brand);"></i> Couverture & limites</h3>
       {% if coverage.blocked %}
-        <div style="margin-bottom:12px;">
-          <div class="text-muted" style="font-size:11px;text-transform:uppercase;font-weight:700;">Bloquées ({{ coverage.blocked|length }})</div>
+        <div style="margin-bottom:16px;">
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--danger);margin-bottom:8px;">Sources bloquées ({{ coverage.blocked|length }})</div>
           {% for s in coverage.blocked %}
-            <div class="fact-row"><span class="e">{{ s.engine }}</span><span style="flex:1;">{{ s.target|truncatechars:60 }}</span></div>
+            <div style="padding:8px 12px;background:var(--danger-soft);border-radius:8px;margin-bottom:6px;font-size:12px;">
+              <strong>{{ s.engine }}</strong> — {{ s.target|truncatechars:60 }}
+            </div>
           {% endfor %}
         </div>
       {% endif %}
       {% if coverage.failed %}
-        <div style="margin-bottom:12px;">
-          <div class="text-muted" style="font-size:11px;text-transform:uppercase;font-weight:700;">Échecs ({{ coverage.failed|length }})</div>
+        <div style="margin-bottom:16px;">
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--warning);margin-bottom:8px;">Échecs ({{ coverage.failed|length }})</div>
           {% for s in coverage.failed %}
-            <div class="fact-row"><span class="e">{{ s.engine }}</span><span style="flex:1;">{{ s.target|truncatechars:60 }}</span></div>
+            <div style="padding:8px 12px;background:var(--warning-soft);border-radius:8px;margin-bottom:6px;font-size:12px;">
+              <strong>{{ s.engine }}</strong> — {{ s.target|truncatechars:60 }}
+            </div>
           {% endfor %}
         </div>
       {% endif %}
       {% if not coverage.blocked and not coverage.failed %}
-        <div class="text-muted" style="font-size:13px;">Aucune limite détectée.</div>
+        <div style="text-align:center;padding:24px;color:var(--muted);font-size:13px;">
+          <i class="fas fa-check-circle" style="color:var(--success);font-size:24px;display:block;margin-bottom:8px;"></i>
+          Aucune limite détectée — toutes les sources ont été couvertes.
+        </div>
       {% endif %}
     </div>
   </div>
 
-
-  <!-- Créer une alerte -->
-  <div id="alertModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;align-items:center;justify-content:center;padding:20px;">
-    <form method="post" action="{% url 'OmniScopeApp:alert_create' query.pk %}" class="card" style="max-width:500px;width:100%;padding:24px;">
+  <!-- ALERT MODAL -->
+  <div id="alertModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200;align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(4px);">
+    <form method="post" action="{% url 'OmniScopeApp:alert_create' query.pk %}" class="omni-glass" style="max-width:520px;width:100%;padding:28px;">
       {% csrf_token %}
-      <h3 style="margin:0 0 12px;font-size:16px;font-weight:800;">Créer une alerte</h3>
-      <p class="text-muted" style="font-size:12px;margin:0 0 16px;">Surveillance automatique basée sur les critères de cette recherche.</p>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
+        <div style="width:40px;height:40px;border-radius:10px;background:var(--brand-soft);color:var(--brand);display:flex;align-items:center;justify-content:center;">
+          <i class="fas fa-bell"></i>
+        </div>
+        <h3 style="margin:0;font-size:18px;font-weight:800;">Créer une alerte</h3>
+      </div>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 20px;">Surveillance automatique basée sur les critères de cette recherche.</p>
 
-      <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Nom</label>
-      <input name="name" class="form-input" value="Veille : {{ query.raw_input|truncatechars:60 }}" style="margin-bottom:12px;">
+      <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:6px;">Nom de l'alerte</label>
+      <input name="name" class="form-input" value="Veille : {{ query.raw_input|truncatechars:60 }}" style="margin-bottom:16px;">
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
         <div>
-          <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Pertinence min</label>
+          <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">Pertinence min</label>
           <input type="number" name="min_relevance" class="form-input" value="70" min="0" max="100">
         </div>
         <div>
-          <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Fiabilité min</label>
+          <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">Fiabilité min</label>
           <input type="number" name="min_reliability" class="form-input" value="60" min="0" max="100">
         </div>
       </div>
 
-      <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Fréquence</label>
-      <select name="frequency" class="form-select" style="margin-bottom:12px;">
+      <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">Fréquence</label>
+      <select name="frequency" class="form-select" style="margin-bottom:16px;">
         <option value="hourly">Toutes les heures</option>
         <option value="daily" selected>Quotidien</option>
         <option value="weekly">Hebdomadaire</option>
         <option value="manual">Manuel uniquement</option>
       </select>
 
-      <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Canal de notification</label>
-      <select name="channel" class="form-select" style="margin-bottom:12px;">
+      <label style="display:block;font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:6px;">Canal de notification</label>
+      <select name="channel" class="form-select" style="margin-bottom:16px;">
         <option value="inapp">In-app (historique)</option>
         <option value="email">Email</option>
         <option value="telegram">Telegram</option>
         <option value="webhook">Webhook</option>
       </select>
 
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:12px;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:20px;cursor:pointer;">
         <input type="checkbox" name="only_conflicts"> Ne notifier que les conflits
       </label>
 
       <div style="display:flex;gap:8px;justify-content:flex-end;">
         <button type="button" onclick="document.getElementById('alertModal').style.display='none'" class="btn btn-secondary btn-sm">Annuler</button>
-        <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-bell"></i> Créer</button>
+        <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-bell"></i> Créer l'alerte</button>
       </div>
     </form>
   </div>
 
-  <!-- Side panel -->
-  <div class="side-panel" id="sidePanel">
-    <div class="row-between" style="margin-bottom:16px;">
+  <!-- SIDE PANEL -->
+  <div id="sidePanel" style="position:fixed;right:0;top:var(--header-height);bottom:0;width:440px;max-width:100%;background:var(--surface);border-left:1px solid var(--border);padding:24px;overflow-y:auto;transform:translateX(100%);transition:transform .3s var(--ease);z-index:60;box-shadow:-12px 0 32px rgba(0,0,0,.15);">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
       <h3 style="font-size:16px;font-weight:800;margin:0;">Détail</h3>
-      <button onclick="document.getElementById('sidePanel').classList.remove('open')" class="btn btn-secondary btn-sm"><i class="fas fa-times"></i></button>
+      <button onclick="document.getElementById('sidePanel').style.transform='translateX(100%)'" class="btn btn-secondary btn-sm"><i class="fas fa-times"></i></button>
     </div>
     <div id="sidePanelBody"></div>
   </div>
-</div>
 
+</div>
+{% endblock %}
+
+{% block extra_body %}
 <script>
 (function() {
-  // ── Tabs ──
-  document.querySelectorAll('.tab').forEach(btn => {
+  // Tabs
+  document.querySelectorAll('.omni-tab').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.omni-tab').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
-      const target = document.getElementById('tab-' + btn.dataset.tab);
-      if (target) target.classList.remove('hidden');
+      const t = document.getElementById('tab-' + btn.dataset.tab);
+      if (t) t.classList.remove('hidden');
     });
   });
 
-  // ── Filtres ──
+  // Filters
   const fConf = document.getElementById('fConfidence');
   const fRel = document.getElementById('fReliability');
   const fSearch = document.getElementById('fSearch');
   function applyFilters() {
-    const c = fConf.value, r = parseInt(fRel.value || '0', 10);
-    const q = (fSearch.value || '').toLowerCase();
-    document.querySelectorAll('.finding-card').forEach(card => {
+    const c = fConf.value, r = parseInt(fRel.value || '0', 10), q = (fSearch.value || '').toLowerCase();
+    document.querySelectorAll('.omni-finding[data-confidence]').forEach(card => {
       let ok = true;
       if (c && card.dataset.confidence !== c) ok = false;
       if (r && parseInt(card.dataset.reliability || '0', 10) < r) ok = false;
@@ -340,99 +364,98 @@
   }
   [fConf, fRel, fSearch].forEach(el => el && el.addEventListener('input', applyFilters));
 
-  // ── Compare ──
+  // Compare
   let compareIds = [];
   document.querySelectorAll('.compare-check').forEach(cb => {
     cb.addEventListener('change', () => {
       if (cb.checked) compareIds.push(cb.dataset.id);
       else compareIds = compareIds.filter(id => id !== cb.dataset.id);
-      updateCompareBar();
+      const bar = document.getElementById('compareBar');
+      document.getElementById('compareCount').textContent = compareIds.length;
+      bar.style.display = compareIds.length >= 2 ? 'flex' : 'none';
     });
   });
-  function updateCompareBar() {
-    const bar = document.getElementById('compareBar');
-    const cnt = document.getElementById('compareCount');
-    if (compareIds.length >= 2) { bar.classList.add('active'); cnt.textContent = compareIds.length; }
-    else bar.classList.remove('active');
-  }
-  window.omniClearCompare = function() {
+  window.omniClearCompare = () => {
     compareIds = [];
     document.querySelectorAll('.compare-check').forEach(cb => cb.checked = false);
-    updateCompareBar();
+    document.getElementById('compareBar').style.display = 'none';
   };
-  window.omniCompare = function() {
+  window.omniCompare = async () => {
     if (compareIds.length < 2) return;
     const ids = compareIds.slice(0, 5);
-    fetch(`/omni/query/{{ query.pk }}/findings/`)
-      .then(r => r.json())
-      .then(data => {
-        const selected = data.findings.filter(f => ids.includes(f.id));
-        const body = document.getElementById('sidePanelBody');
-        body.innerHTML = '<h4 style="margin-bottom:12px;">Comparaison</h4>' +
-          '<div style="display:grid;gap:10px;">' +
-          selected.map(f => `
-            <div class="card" style="padding:12px;">
-              <div style="font-weight:700;margin-bottom:6px;">${f.title}</div>
-              <div class="text-muted" style="font-size:11px;">Pert. ${Math.round(f.relevance)} · Fiab. ${Math.round(f.reliability)} · Dispo ${Math.round(f.availability)}</div>
-              <div style="margin-top:6px;font-size:12px;">${(f.summary || '').slice(0, 200)}</div>
+    const r = await fetch(`/omni/query/{{ query.pk }}/findings/`);
+    const data = await r.json();
+    const selected = data.findings.filter(f => ids.includes(f.id));
+    document.getElementById('sidePanelBody').innerHTML = `
+      <h4 style="margin:0 0 16px;font-size:14px;font-weight:800;">Comparaison (${selected.length})</h4>
+      <div style="display:grid;gap:10px;">
+        ${selected.map(f => `
+          <div class="omni-finding" style="margin:0;">
+            <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">${f.title}</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px;">
+              Pert. ${Math.round(f.relevance)} · Fiab. ${Math.round(f.reliability)} · Dispo ${Math.round(f.availability)}
             </div>
-          `).join('') + '</div>';
-        document.getElementById('sidePanel').classList.add('open');
-      });
-  };
-
-  // ── Detail side panel ──
-  window.omniOpenDetail = function(id) {
-    fetch(`/omni/query/{{ query.pk }}/findings/`)
-      .then(r => r.json())
-      .then(data => {
-        const f = data.findings.find(x => x.id === id);
-        if (!f) return;
-        document.getElementById('sidePanelBody').innerHTML = `
-          <div style="font-weight:800;font-size:15px;margin-bottom:8px;">${f.title}</div>
-          <div style="display:flex;gap:6px;margin-bottom:12px;">
-            <span class="badge badge-${f.confidence_color}">${f.confidence}</span>
-            <span class="badge badge-primary">Pert. ${Math.round(f.relevance)}</span>
-            <span class="badge badge-primary">Fiab. ${Math.round(f.reliability)}</span>
+            <div style="font-size:12px;color:var(--text-soft);">${(f.summary || '').slice(0, 200)}</div>
           </div>
-          <div style="font-size:13px;line-height:1.5;margin-bottom:16px;">${f.summary || ''}</div>
-          <div class="text-muted" style="font-size:11px;text-transform:uppercase;font-weight:700;margin-bottom:6px;">Sources</div>
-          ${(f.sources || []).map(s => `<a href="${s.url}" target="_blank" rel="noopener" class="badge badge-primary" style="text-decoration:none;margin:2px;"><i class="fas fa-link"></i> ${s.title || s.url}</a>`).join('')}
-        `;
-        document.getElementById('sidePanel').classList.add('open');
-      });
+        `).join('')}
+      </div>`;
+    document.getElementById('sidePanel').style.transform = 'translateX(0)';
   };
 
-  // ── Charts ──
+  // Detail
+  window.omniOpenDetail = async (id) => {
+    const r = await fetch(`/omni/query/{{ query.pk }}/findings/`);
+    const data = await r.json();
+    const f = data.findings.find(x => x.id === id);
+    if (!f) return;
+    document.getElementById('sidePanelBody').innerHTML = `
+      <div style="font-size:16px;font-weight:800;line-height:1.3;margin-bottom:12px;">${f.title}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;">
+        <span class="badge badge-${f.confidence_color}">${f.confidence}</span>
+        <span class="badge badge-primary">Pert. ${Math.round(f.relevance)}</span>
+        <span class="badge badge-primary">Fiab. ${Math.round(f.reliability)}</span>
+        ${f.is_conflict ? '<span class="badge badge-danger">Conflit</span>' : ''}
+      </div>
+      <div style="font-size:13px;line-height:1.6;color:var(--text-soft);margin-bottom:20px;">${f.summary || ''}</div>
+      <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:8px;">Sources</div>
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        ${(f.sources || []).map(s => `<a href="${s.url}" target="_blank" rel="noopener" style="font-size:12px;color:var(--brand);text-decoration:none;word-break:break-all;">→ ${s.title || s.url}</a>`).join('')}
+      </div>`;
+    document.getElementById('sidePanel').style.transform = 'translateX(0)';
+  };
+
+  // Charts
   const chartData = {{ chart_data|safe }};
   if (window.Chart) {
     const src = document.getElementById('chartSource');
-    if (src && chartData.by_source) {
-      new Chart(src, {
-        type: 'doughnut',
-        data: {
-          labels: Object.keys(chartData.by_source),
-          datasets: [{ data: Object.values(chartData.by_source),
-                       backgroundColor: ['#635bff','#8b5cf6','#ec4899','#10b981','#f59e0b','#3b82f6','#ef4444','#14b8a6'] }]
-        },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 11 } } } } }
-      });
-    }
+    if (src) new Chart(src, {
+      type: 'doughnut',
+      data: {
+        labels: Object.keys(chartData.by_source || {}),
+        datasets: [{ data: Object.values(chartData.by_source || {}),
+          backgroundColor: ['#635bff','#8b5cf6','#ec4899','#10b981','#f59e0b','#3b82f6','#ef4444','#14b8a6'],
+          borderWidth: 0 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, cutout: '70%',
+        plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, font: { size: 11 } } } } }
+    });
     const score = document.getElementById('chartScore');
-    if (score && chartData.score_buckets) {
-      new Chart(score, {
-        type: 'bar',
-        data: {
-          labels: ['Haute (≥75)', 'Moyenne (50-74)', 'Basse (<50)'],
-          datasets: [{ label: 'Findings', data: [chartData.score_buckets.high, chartData.score_buckets.mid, chartData.score_buckets.low],
-                       backgroundColor: ['#10b981','#f59e0b','#ef4444'], borderRadius: 6 }]
-        },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
-      });
-    }
+    if (score) new Chart(score, {
+      type: 'bar',
+      data: {
+        labels: ['Haute (≥75)', 'Moyenne (50-74)', 'Basse (<50)'],
+        datasets: [{ data: [
+          chartData.score_buckets?.high || 0,
+          chartData.score_buckets?.mid || 0,
+          chartData.score_buckets?.low || 0
+        ], backgroundColor: ['#10b981','#f59e0b','#ef4444'], borderRadius: 8, borderSkipped: false }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 }, grid: { display: false } }, x: { grid: { display: false } } } }
+    });
   }
 
-  // ── Score rings ──
+  // Score rings
   document.querySelectorAll('.score-ring[data-score]').forEach(ring => {
     const s = Math.max(0, Math.min(100, parseFloat(ring.dataset.score || '0')));
     const fill = ring.querySelector('.fill');
@@ -440,25 +463,10 @@
     const C = 2 * Math.PI * 30;
     fill.style.strokeDasharray = C;
     fill.style.strokeDashoffset = C;
-    if (s >= 80) fill.classList.add('high');
-    else if (s >= 60) fill.classList.add('mid');
-    else fill.classList.add('low');
+    fill.classList.remove('high', 'mid', 'low');
+    fill.classList.add(s >= 80 ? 'high' : s >= 60 ? 'mid' : 'low');
     setTimeout(() => { fill.style.strokeDashoffset = C - (s / 100) * C; }, 100);
   });
-
-  // ── Preset auto-fill (dans search_home.html, mais ajouté ici pour sécurité) ──
-  const presetSelect = document.getElementById('id_preset_question');
-  if (presetSelect) {
-    presetSelect.addEventListener('change', () => {
-      if (!presetSelect.value) return;
-      fetch(`/omni/preset/${presetSelect.value}/`)
-        .then(r => r.json())
-        .then(d => {
-          const raw = document.getElementById('id_raw_input');
-          if (raw && d.prompt_template) raw.value = d.prompt_template;
-        });
-    });
-  }
 })();
 </script>
 {% endblock %}
