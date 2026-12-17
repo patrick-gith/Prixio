@@ -15,6 +15,6 @@ jobs:
           # Remplacez par l'URL de votre service Render
           # Utilisez un endpoint léger comme /healthz/ ou / (racine)
           curl -s -o /dev/null -w "HTTP Status: %{http_code}\n" \
-            https://prixio.onrender.com/healthz/ || true
+            https://prixio.onrender.com/omni/healthz/ || true
         # Le `|| true` évite que le workflow échoue si le service
         # met du temps à démarrer (cold start)

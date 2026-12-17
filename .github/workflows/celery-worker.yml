@@ -55,7 +55,7 @@ jobs:
           timeout --signal=SIGTERM 240 \
             celery -A ProjectPrixio worker \
               -l info \
-              -Q batch,collect,default \
+              -Q batch,collect,rag,default \
               --concurrency=2 \
               --without-gossip \
               --without-mingle \

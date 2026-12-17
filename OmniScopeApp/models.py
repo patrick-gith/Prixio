@@ -142,6 +142,11 @@ class Finding(models.Model):
             self.confidence, "warning"
         )
 
+    @property
+    def job_posting(self):
+        """Retourne le dict JobPosting (si présent dans evidence)."""
+        return (self.evidence or {}).get("job_posting") or {}
+
 
 class DomainKnowledge(models.Model):
     """Base de connaissances par domaine — alimente le routeur cognitif."""

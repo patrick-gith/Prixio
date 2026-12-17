@@ -1,0 +1,1356 @@
+{% extends "base.html" %}
+{% load i18n humanize static %}
+{% block head_title %}OmniScope{% if query %} · {{ query.raw_input|truncatechars:40 }}{% endif %}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/omni.css' %}">
+<script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js" defer></script>
+<style>
+:root { --header-height: 64px; --chat-max-width: 820px; }
+
+/* ═══════════════════════════════════════════════
+   LAYOUT GLOBAL
+   ═══════════════════════════════════════════════ */
+.omni-chat {
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  padding: 0 20px;
+  min-height: calc(100vh - var(--header-height));
+  display: flex;
+  flex-direction: column;
+}
+
+/* ═══════════════════════════════════════════════
+   HERO (état vide)
+   ═══════════════════════════════════════════════ */
+.omni-hero {
+  text-align: center;
+  padding: 14vh 0 36px;
+}
+.omni-hero-icon {
+  width: 56px; height: 56px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, var(--brand), #8b7dff);
+  color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 22px;
+  margin-bottom: 22px;
+  box-shadow: 0 8px 28px rgba(99,91,255,.32);
+}
+.omni-hero-title {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: -.025em;
+  margin: 0 0 8px;
+  color: var(--text);
+}
+.omni-hero-sub {
+  font-size: 14.5px;
+  color: var(--muted);
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* ═══════════════════════════════════════════════
+   CONVERSATION
+   ═══════════════════════════════════════════════ */
+.omni-conversation {
+  flex: 1;
+  padding: 28px 0 140px;
+}
+
+/* Message utilisateur */
+.omni-msg-user {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 32px;
+  animation: fadeInUp .3s ease-out;
+}
+.omni-msg-bubble {
+  background: var(--brand);
+  color: #fff;
+  padding: 12px 18px;
+  border-radius: 20px 20px 4px 20px;
+  max-width: 82%;
+  font-size: 14.5px;
+  line-height: 1.55;
+  word-wrap: break-word;
+  box-shadow: 0 2px 12px rgba(99,91,255,.22);
+}
+
+/* Message IA */
+.omni-msg-ai {
+  margin-bottom: 36px;
+  animation: fadeInUp .45s ease-out;
+}
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.omni-ai-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.omni-ai-avatar {
+  width: 28px; height: 28px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--brand), #8b7dff);
+  color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.omni-ai-name {
+  font-weight: 800;
+  font-size: 13px;
+  color: var(--text);
+}
+.omni-ai-body {
+  padding-left: 36px;
+}
+
+/* Métadonnées de réponse */
+.omni-response-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.omni-response-meta span {
+  display: flex; align-items: center; gap: 5px;
+}
+
+/* ═══════════════════════════════════════════════
+   MARKDOWN (style Claude)
+   ═══════════════════════════════════════════════ */
+.markdown-body {
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text);
+  word-wrap: break-word;
+}
+.markdown-body > *:first-child { margin-top: 0; }
+.markdown-body > *:last-child  { margin-bottom: 0; }
+
+.markdown-body h1 { font-size: 22px; font-weight: 800; margin: 26px 0 12px; letter-spacing: -.02em; }
+.markdown-body h2 { font-size: 18px; font-weight: 800; margin: 24px 0 10px; letter-spacing: -.01em; }
+.markdown-body h3 { font-size: 15.5px; font-weight: 800; margin: 20px 0 8px; }
+.markdown-body p  { margin: 0 0 14px; }
+
+.markdown-body ul, .markdown-body ol { padding-left: 24px; margin: 0 0 14px; }
+.markdown-body li { margin-bottom: 6px; }
+.markdown-body li > p { margin-bottom: 6px; }
+
+.markdown-body code {
+  background: var(--surface-hover);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: .9em;
+  font-family: 'SF Mono','Fira Code','Consolas',monospace;
+}
+.markdown-body pre {
+  background: #0a0e27;
+  color: #e6ebf1;
+  padding: 14px 16px;
+  border-radius: 10px;
+  overflow-x: auto;
+  margin: 14px 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.markdown-body pre code {
+  background: transparent; padding: 0; color: inherit; font-size: inherit;
+}
+
+.markdown-body blockquote {
+  border-left: 3px solid var(--brand);
+  padding: 4px 16px;
+  margin: 14px 0;
+  color: var(--text-soft);
+  background: var(--brand-soft);
+  border-radius: 0 8px 8px 0;
+}
+.markdown-body a {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markdown-body strong { font-weight: 700; }
+.markdown-body em { font-style: italic; }
+.markdown-body hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0; }
+
+.markdown-body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 14px 0;
+  font-size: 13px;
+}
+.markdown-body th, .markdown-body td {
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+  text-align: left;
+}
+.markdown-body th { background: var(--surface-hover); font-weight: 700; }
+.markdown-body img { max-width: 100%; border-radius: 8px; }
+
+/* ═══════════════════════════════════════════════
+   SECTIONS DE RÉPONSE
+   ═══════════════════════════════════════════════ */
+.omni-response-section { margin-top: 28px; }
+
+.omni-section-title {
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--muted);
+  margin: 0 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.omni-section-title i { color: var(--brand); }
+
+/* Finding cards */
+.omni-finding-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  transition: all .2s;
+}
+.omni-finding-card:hover {
+  border-color: var(--brand);
+  box-shadow: 0 4px 18px rgba(99,91,255,.1);
+}
+.omni-finding-card.is-conflict {
+  border-left: 3px solid var(--danger);
+}
+.omni-finding-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.omni-score-ring {
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+.omni-finding-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text);
+  flex: 1;
+  min-width: 0;
+}
+.omni-finding-summary {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-soft);
+  margin: 0 0 10px;
+  white-space: pre-wrap;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+.omni-finding-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 11px;
+}
+.omni-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--brand);
+  text-decoration: none;
+  padding: 3px 8px;
+  background: var(--brand-soft);
+  border-radius: 6px;
+  transition: all .2s;
+}
+.omni-source-link:hover {
+  background: var(--brand);
+  color: #fff;
+}
+
+/* Conflicts */
+.omni-conflict-group {
+  border-left: 3px solid var(--danger);
+  padding: 10px 14px;
+  background: var(--danger-soft);
+  border-radius: 0 8px 8px 0;
+  margin-bottom: 10px;
+}
+.omni-conflict-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--danger);
+  margin-bottom: 6px;
+}
+.omni-conflict-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 12.5px;
+}
+.omni-conflict-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* Actions */
+.omni-response-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+/* ═══════════════════════════════════════════════
+   INPUT BAR (ChatGPT-like)
+   ═══════════════════════════════════════════════ */
+.omni-input-form {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(180deg, transparent, var(--bg) 35%);
+  padding: 16px 0 24px;
+  z-index: 20;
+}
+.omni-chat[data-has-query="false"] .omni-input-form {
+  position: static;
+  background: transparent;
+  padding: 0 0 28px;
+}
+.omni-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  border-radius: 28px;
+  padding: 8px 8px 8px 18px;
+  box-shadow: 0 4px 24px rgba(0,0,0,.06);
+  transition: all .2s;
+}
+.omni-chat[data-has-query="false"] .omni-input-bar {
+  padding: 12px 12px 12px 22px;
+  border-radius: 32px;
+  box-shadow: 0 10px 44px rgba(0,0,0,.12);
+}
+.omni-input-bar:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 4px 32px rgba(99,91,255,.2);
+}
+.omni-input-bar input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font-size: 15px;
+  color: var(--text);
+  padding: 8px 0;
+  font-family: inherit;
+}
+.omni-chat[data-has-query="false"] .omni-input-bar input {
+  font-size: 17px;
+  padding: 10px 0;
+}
+.omni-icon-btn {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  transition: all .2s;
+  flex-shrink: 0;
+  position: relative;
+}
+.omni-icon-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.omni-icon-btn.has-badge::after {
+  content: "{{ alerts|length }}";
+  position: absolute; top: -2px; right: -2px;
+  background: var(--danger); color: #fff;
+  font-size: 9px; font-weight: 800;
+  border-radius: 99px; padding: 1px 5px;
+  min-width: 16px; text-align: center;
+}
+.omni-send-btn {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--brand);
+  color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all .2s;
+  box-shadow: 0 2px 10px rgba(99,91,255,.35);
+}
+.omni-send-btn:hover {
+  background: #5349e0;
+  transform: scale(1.05);
+}
+.omni-send-btn:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* ═══════════════════════════════════════════════
+   ÉTAT VIDE : presets + recents
+   ═══════════════════════════════════════════════ */
+.omni-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+  margin-bottom: 28px;
+}
+.omni-preset-card {
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: all .2s;
+  font-family: inherit;
+}
+.omni-preset-card:hover {
+  border-color: var(--brand);
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(99,91,255,.15);
+}
+.omni-preset-card .cat {
+  font-size: 10px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .06em;
+  color: var(--brand);
+}
+.omni-preset-card .label {
+  font-size: 13px; font-weight: 600; color: var(--text);
+}
+
+.omni-recents { margin-top: 8px; }
+.omni-recent-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-decoration: none; color: inherit;
+  transition: all .2s;
+  margin-bottom: 6px;
+}
+.omni-recent-item:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+/* ═══════════════════════════════════════════════
+   PROGRESS BANNER
+   ═══════════════════════════════════════════════ */
+.omni-progress-banner {
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #0a0e27, #1a1e3a);
+  border: 1px solid rgba(99,91,255,.35);
+  box-shadow: 0 8px 32px rgba(99,91,255,.18);
+  overflow: hidden; position: relative;
+  margin-bottom: 28px;
+}
+.omni-progress-banner.hidden { display: none; }
+.omni-progress-banner::before {
+  content: ""; position: absolute; inset: -2px;
+  background: linear-gradient(90deg, transparent, rgba(99,91,255,.4), transparent);
+  animation: shimmer 2s linear infinite;
+}
+@keyframes shimmer { 0%{transform:translateX(-100%)} 100%{transform:translateX(100%)} }
+
+.omni-progress-head {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 10px; margin-bottom: 10px; position: relative;
+}
+.omni-progress-title {
+  display: flex; align-items: center; gap: 8px;
+  font-weight: 800; font-size: 13px; color: #fff;
+}
+.omni-progress-title .spin {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.2); border-top-color: #8b7dff;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg) } }
+.omni-progress-pct {
+  font-variant-numeric: tabular-nums;
+  font-weight: 900; font-size: 16px; color: #8b7dff;
+}
+.omni-progress-track {
+  position: relative; height: 8px; border-radius: 99px;
+  background: rgba(255,255,255,.08); overflow: hidden;
+}
+.omni-progress-fill {
+  height: 100%; border-radius: 99px; width: 0;
+  background: linear-gradient(90deg, #635bff, #8b7dff, #c4b5fd);
+  box-shadow: 0 0 12px rgba(139,125,255,.6);
+  transition: width .6s cubic-bezier(.4,0,.2,1);
+}
+.omni-progress-meta {
+  display: flex; justify-content: space-between; gap: 8px;
+  margin-top: 8px; font-size: 11px;
+  color: rgba(255,255,255,.55); position: relative;
+}
+.omni-progress-meta span { display: flex; align-items: center; gap: 5px; }
+
+/* Loading dots */
+.omni-loading { display: flex; gap: 5px; padding: 10px 0; }
+.omni-loading .dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--brand); opacity: .4;
+  animation: bounce 1.4s infinite;
+}
+.omni-loading .dot:nth-child(2) { animation-delay: .2s; }
+.omni-loading .dot:nth-child(3) { animation-delay: .4s; }
+@keyframes bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: .4; }
+  30%           { transform: translateY(-6px); opacity: 1; }
+}
+
+/* ═══════════════════════════════════════════════
+   DRAWERS (filtres + alertes)
+   ═══════════════════════════════════════════════ */
+.omni-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0;
+  width: 420px; max-width: 100%;
+  background: var(--surface); border-left: 1px solid var(--border);
+  box-shadow: -12px 0 32px rgba(0,0,0,.15);
+  transform: translateX(100%);
+  transition: transform .3s cubic-bezier(.4,0,.2,1);
+  z-index: 100; display: flex; flex-direction: column;
+}
+.omni-drawer.is-open { transform: translateX(0); }
+.omni-drawer-backdrop {
+  position: fixed; inset: 0; background: rgba(0,0,0,.4);
+  z-index: 99; opacity: 0; pointer-events: none; transition: opacity .3s;
+}
+.omni-drawer-backdrop.is-open { opacity: 1; pointer-events: auto; }
+
+.omni-drawer-header {
+  padding: 16px 20px; border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+  flex-shrink: 0;
+}
+.omni-drawer-header h3 { margin: 0; font-size: 16px; font-weight: 800; }
+.omni-drawer-body { flex: 1; overflow-y: auto; padding: 16px 20px; }
+.omni-drawer-footer {
+  padding: 12px 20px; border-top: 1px solid var(--border);
+  display: flex; gap: 8px; flex-shrink: 0;
+}
+
+/* Filtres */
+.omni-filter-section { border-bottom: 1px solid var(--border); padding: 12px 0; }
+.omni-filter-section:last-child { border-bottom: 0; }
+.omni-filter-section-header {
+  display: flex; align-items: center; justify-content: space-between;
+  cursor: pointer; font-size: 12px; font-weight: 800;
+  text-transform: uppercase; letter-spacing: .06em; color: var(--text);
+  padding: 6px 0; user-select: none;
+}
+.omni-filter-section-header .chev { transition: transform .2s; font-size: 10px; color: var(--muted); }
+.omni-filter-section.is-collapsed .chev { transform: rotate(-90deg); }
+.omni-filter-section.is-collapsed .omni-filter-section-body { display: none; }
+.omni-filter-section-body { padding-top: 8px; }
+.omni-filter-checkboxes label,
+.omni-filter-checkboxes > div > label,
+.omni-filter-checkboxes li > label {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 0; font-size: 13px; cursor: pointer; color: var(--text-soft);
+}
+.omni-filter-checkboxes input[type="checkbox"],
+.omni-filter-checkboxes input[type="radio"] {
+  accent-color: var(--brand); width: 15px; height: 15px;
+}
+.omni-filter-section-body select,
+.omni-filter-section-body input[type="text"],
+.omni-filter-section-body input[type="date"],
+.omni-filter-section-body input[type="number"] {
+  width: 100%; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-hover); color: var(--text);
+  font-size: 13px; font-family: inherit;
+}
+.omni-filter-section-body .grid-2 {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+
+/* Alertes */
+.omni-alert-item {
+  padding: 12px 14px;
+  background: var(--surface-hover);
+  border-radius: 10px;
+  margin-bottom: 8px;
+}
+.omni-alert-item .name { font-weight: 700; font-size: 13px; }
+.omni-alert-item .meta {
+  font-size: 11px; color: var(--muted);
+  display: flex; gap: 6px; align-items: center;
+  margin-top: 4px; flex-wrap: wrap;
+}
+.omni-alert-item .notif-item {
+  padding: 6px 8px; background: var(--surface);
+  border-radius: 6px; font-size: 11px; margin-top: 3px;
+}
+
+/* ═══════════════════════════════════════════════
+   MODAL
+   ═══════════════════════════════════════════════ */
+.omni-modal {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,.6); z-index: 200;
+  align-items: center; justify-content: center;
+  padding: 20px; backdrop-filter: blur(4px);
+}
+.omni-modal.is-open { display: flex; }
+.omni-modal-content {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 24px;
+  max-width: 520px; width: 100%;
+  box-shadow: 0 20px 60px rgba(0,0,0,.3);
+  max-height: 90vh; overflow-y: auto;
+}
+
+/* ═══════════════════════════════════════════════
+   RESPONSIVE
+   ═══════════════════════════════════════════════ */
+@media (max-width: 640px) {
+  .omni-chat { padding: 0 14px; }
+  .omni-msg-bubble { max-width: 92%; }
+  .omni-ai-body { padding-left: 0; }
+  .omni-hero-title { font-size: 22px; }
+  .omni-hero { padding: 10vh 0 28px; }
+  .omni-presets { grid-template-columns: 1fr; }
+  .omni-drawer { width: 100%; }
+  .omni-finding-summary { max-height: 200px; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="omni-chat" data-has-query="{% if query %}true{% else %}false{% endif %}">
+
+  <!-- ═══════════════ HERO (état vide) ═══════════════ -->
+  {% if not query %}
+  <div class="omni-hero">
+    <div class="omni-hero-icon"><i class="fas fa-sparkles"></i></div>
+    <h1 class="omni-hero-title">Comment puis-je vous aider ?</h1>
+    <p class="omni-hero-sub">Recherchez, analysez et synthétisez n'importe quelle information.</p>
+  </div>
+  {% endif %}
+
+  <!-- ═══════════════ CONVERSATION ═══════════════ -->
+  {% if query %}
+  <div class="omni-conversation">
+
+    <!-- Question utilisateur -->
+    <div class="omni-msg-user">
+      <div class="omni-msg-bubble">{{ query.raw_input }}</div>
+    </div>
+
+    <!-- Barre de progression (si en cours) -->
+    {% if query.status == 'pending' or query.status == 'running' %}
+    <div id="progressBanner" class="omni-progress-banner">
+      <div class="omni-progress-head">
+        <div class="omni-progress-title">
+          <span class="spin"></span>
+          <span id="progressTitle">Analyse en cours…</span>
+        </div>
+        <span class="omni-progress-pct" id="progressPct">0%</span>
+      </div>
+      <div class="omni-progress-track">
+        <div class="omni-progress-fill" id="progressFill"></div>
+      </div>
+      <div class="omni-progress-meta">
+        <span id="progressEngines"><i class="fas fa-cog"></i> 0/0 moteurs</span>
+        <span id="progressFindings"><i class="fas fa-lightbulb"></i> 0 finding(s)</span>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Réponse IA -->
+    {% if qctx %}
+    <div class="omni-msg-ai">
+      <div class="omni-ai-header">
+        <div class="omni-ai-avatar"><i class="fas fa-sparkles"></i></div>
+        <div class="omni-ai-name">OmniScope</div>
+        {% if query.status == 'done' %}
+          <span class="badge badge-success" style="font-size:9px;">Terminé</span>
+        {% elif query.status == 'partial' %}
+          <span class="badge badge-warning" style="font-size:9px;">Partiel</span>
+        {% elif query.status == 'failed' %}
+          <span class="badge badge-danger" style="font-size:9px;">Échoué</span>
+        {% elif query.status == 'running' %}
+          <span class="badge badge-primary" style="font-size:9px;">En cours…</span>
+        {% endif %}
+      </div>
+
+      <div class="omni-ai-body">
+
+        <!-- Métadonnées -->
+        <div class="omni-response-meta">
+          <span><i class="fas fa-lightbulb"></i> {{ qctx.kpis.findings }} résultat{% if qctx.kpis.findings > 1 %}s{% endif %}</span>
+          {% if qctx.kpis.conflicts %}
+            <span style="color:var(--danger);">
+              <i class="fas fa-triangle-exclamation"></i> {{ qctx.kpis.conflicts }} conflit{% if qctx.kpis.conflicts > 1 %}s{% endif %}
+            </span>
+          {% endif %}
+          <span><i class="fas fa-signal"></i> {{ qctx.kpis.coverage }}% couverture</span>
+        </div>
+
+        <!-- Synthèse (Markdown) -->
+        {% if qctx.synthesis %}
+          <div id="synthesis-md" class="markdown-body"></div>
+        {% endif %}
+
+        <!-- Résultats détaillés -->
+        {% if qctx.findings %}
+        <div class="omni-response-section">
+          <h3 class="omni-section-title">
+            <i class="fas fa-lightbulb"></i> Résultats détaillés
+          </h3>
+          {% for f in qctx.findings %}
+          <div class="omni-finding-card {% if f.is_conflict %}is-conflict{% endif %}">
+            <div class="omni-finding-header">
+              <div class="omni-score-ring">{{ f.relevance_score|floatformat:0 }}</div>
+              <div class="omni-finding-title">{{ f.title }}</div>
+            </div>
+            {% if f.summary %}
+              <div class="omni-finding-summary">{{ f.summary }}</div>
+            {% endif %}
+            <div class="omni-finding-meta">
+              <span class="badge badge-{{ f.confidence_color }}">{{ f.get_confidence_display }}</span>
+              {% if f.is_conflict %}
+                <span class="badge badge-danger">Conflit</span>
+              {% endif %}
+              {% if f.category %}
+                <span class="badge badge-secondary"><i class="fas fa-tag"></i> {{ f.category }}</span>
+              {% endif %}
+              {% for s in f.sources.all|slice:":3" %}
+                <a href="{{ s.url }}" target="_blank" rel="noopener" class="omni-source-link">
+                  <i class="fas fa-link"></i> {{ s.title|default:s.url|truncatechars:30 }}
+                </a>
+              {% endfor %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Conflits -->
+        {% if qctx.conflicts %}
+        <div class="omni-response-section">
+          <h3 class="omni-section-title" style="color:var(--danger);">
+            <i class="fas fa-triangle-exclamation"></i> Conflits détectés
+          </h3>
+          {% regroup qctx.conflicts by conflict_group as groups %}
+          {% for group in groups %}
+            <div class="omni-conflict-group">
+              <div class="omni-conflict-title">{{ group.grouper }}</div>
+              {% for fa in group.list %}
+                <div class="omni-conflict-item">
+                  <strong>{{ fa.value }}</strong>
+                  <span class="omni-conflict-meta">Confiance {{ fa.confidence|floatformat:2 }}</span>
+                </div>
+              {% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Actions -->
+        <div class="omni-response-actions">
+          <a href="{% url 'OmniScopeApp:query_export' query.pk %}?format=json" class="btn btn-secondary btn-sm">
+            <i class="fas fa-file-code"></i> JSON
+          </a>
+          <a href="{% url 'OmniScopeApp:query_export' query.pk %}?format=csv" class="btn btn-secondary btn-sm">
+            <i class="fas fa-file-csv"></i> CSV
+          </a>
+          <a href="{% url 'OmniScopeApp:query_export' query.pk %}?format=md" class="btn btn-secondary btn-sm">
+            <i class="fas fa-file-lines"></i> MD
+          </a>
+          <a href="{% url 'OmniScopeApp:query_export' query.pk %}?format=pdf" class="btn btn-secondary btn-sm">
+            <i class="fas fa-file-pdf"></i> PDF
+          </a>
+          <button type="button" onclick="copyResponse(this)" class="btn btn-secondary btn-sm">
+            <i class="fas fa-copy"></i> Copier
+          </button>
+          <button type="button" onclick="openAlertModal()" class="btn btn-primary btn-sm">
+            <i class="fas fa-bell"></i> Créer une alerte
+          </button>
+        </div>
+
+      </div>
+    </div>
+    {% else %}
+    <!-- État chargement -->
+    <div class="omni-msg-ai">
+      <div class="omni-ai-header">
+        <div class="omni-ai-avatar"><i class="fas fa-sparkles"></i></div>
+        <div class="omni-ai-name">OmniScope</div>
+      </div>
+      <div class="omni-ai-body">
+        <div class="omni-loading">
+          <div class="dot"></div><div class="dot"></div><div class="dot"></div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+  </div>
+  {% endif %}
+
+  <!-- ═══════════════ INPUT FORM ═══════════════ -->
+  <form method="post" action="{% url 'OmniScopeApp:submit_search' %}" id="omniSearchForm" class="omni-input-form">
+    {% csrf_token %}
+    <input type="hidden" name="current_query" value="{{ query.pk|default:'' }}">
+
+    <div class="omni-input-bar">
+      <button type="button" class="omni-icon-btn" onclick="openFilters()" title="Critères avancés">
+        <i class="fas fa-sliders"></i>
+      </button>
+      <input type="text" name="raw_input" id="id_raw_input"
+             value="{{ query.raw_input|default:'' }}"
+             placeholder="Posez votre question…"
+             autocomplete="off" required
+             {% if not query %}autofocus{% endif %} />
+      <button type="button" class="omni-icon-btn {% if alerts %}has-badge{% endif %}"
+              onclick="openAlerts()" title="Alertes">
+        <i class="fas fa-bell"></i>
+      </button>
+      <button type="submit" class="omni-send-btn" title="Envoyer">
+        <i class="fas fa-arrow-up"></i>
+      </button>
+    </div>
+
+    <!-- ═══ DRAWER FILTRES (dans le form pour soumission) ═══ -->
+    <aside id="filtersDrawer" class="omni-drawer">
+      <div class="omni-drawer-header">
+        <h3><i class="fas fa-sliders" style="color:var(--brand);"></i> Critères avancés</h3>
+        <button type="button" onclick="closeFilters()" class="btn btn-secondary btn-sm">
+          <i class="fas fa-times"></i>
+        </button>
+      </div>
+      <div class="omni-drawer-body">
+
+        <div class="omni-filter-section">
+          <div class="omni-filter-section-header" onclick="this.parentElement.classList.toggle('is-collapsed')">
+            <span><i class="fas fa-file-lines" style="color:var(--brand);"></i> Types de contenu</span>
+            <i class="fas fa-chevron-down chev"></i>
+          </div>
+          <div class="omni-filter-section-body">
+            <div class="omni-filter-checkboxes">{{ form.content_types }}</div>
+          </div>
+        </div>
+
+        <div class="omni-filter-section">
+          <div class="omni-filter-section-header" onclick="this.parentElement.classList.toggle('is-collapsed')">
+            <span><i class="fas fa-database" style="color:var(--brand);"></i> Sources</span>
+            <i class="fas fa-chevron-down chev"></i>
+          </div>
+          <div class="omni-filter-section-body">
+            <div class="omni-filter-checkboxes">{{ form.source_types }}</div>
+          </div>
+        </div>
+
+        <div class="omni-filter-section">
+          <div class="omni-filter-section-header" onclick="this.parentElement.classList.toggle('is-collapsed')">
+            <span><i class="fas fa-file-code" style="color:var(--brand);"></i> Formats</span>
+            <i class="fas fa-chevron-down chev"></i>
+          </div>
+          <div class="omni-filter-section-body">
+            <div class="omni-filter-checkboxes">{{ form.formats }}</div>
+          </div>
+        </div>
+
+        <div class="omni-filter-section">
+          <div class="omni-filter-section-header" onclick="this.parentElement.classList.toggle('is-collapsed')">
+            <span><i class="fas fa-layer-group" style="color:var(--brand);"></i> Analyse</span>
+            <i class="fas fa-chevron-down chev"></i>
+          </div>
+          <div class="omni-filter-section-body">
+            <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Profondeur</label>
+            {{ form.depth }}
+            <label style="font-size:11px;color:var(--muted);display:block;margin:10px 0 4px;">Pertinence</label>
+            {{ form.relevance }}
+          </div>
+        </div>
+
+        <div class="omni-filter-section">
+          <div class="omni-filter-section-header" onclick="this.parentElement.classList.toggle('is-collapsed')">
+            <span><i class="fas fa-calendar" style="color:var(--brand);"></i> Période</span>
+            <i class="fas fa-chevron-down chev"></i>
+          </div>
+          <div class="omni-filter-section-body">
+            <div class="grid-2">
+              <div>
+                <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Du</label>
+                {{ form.period_from }}
+              </div>
+              <div>
+                <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Au</label>
+                {{ form.period_to }}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="omni-filter-section">
+          <div class="omni-filter-section-header" onclick="this.parentElement.classList.toggle('is-collapsed')">
+            <span><i class="fas fa-globe" style="color:var(--brand);"></i> Domaines autorisés</span>
+            <i class="fas fa-chevron-down chev"></i>
+          </div>
+          <div class="omni-filter-section-body">
+            {{ form.domains }}
+            <div style="font-size:10px;color:var(--muted);margin-top:4px;">
+              Séparés par virgule (ex : example.com, api.github.com)
+            </div>
+          </div>
+        </div>
+
+        <div class="omni-filter-section">
+          <div class="omni-filter-section-header" onclick="this.parentElement.classList.toggle('is-collapsed')">
+            <span><i class="fas fa-cog" style="color:var(--brand);"></i> Avancé</span>
+            <i class="fas fa-chevron-down chev"></i>
+          </div>
+          <div class="omni-filter-section-body">
+            <label style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Budget CPU (ms)</label>
+            {{ form.max_cost_ms }}
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-top:12px;cursor:pointer;color:var(--text-soft);">
+              {{ form.for_ai }} <span>Préparer pour LLM / RAG</span>
+            </label>
+          </div>
+        </div>
+
+      </div>
+      <div class="omni-drawer-footer">
+        <button type="button" onclick="resetFilters()" class="btn btn-secondary btn-sm">
+          <i class="fas fa-undo"></i> Réinitialiser
+        </button>
+        <button type="submit" class="btn btn-primary btn-sm" style="margin-left:auto;">
+          <i class="fas fa-rocket"></i> Lancer
+        </button>
+      </div>
+    </aside>
+  </form>
+
+  <!-- ═══════════════ ÉTAT VIDE : presets + recents ═══════════════ -->
+  {% if not query %}
+    {% if presets %}
+    <div class="omni-presets">
+      {% for p in presets %}
+        <button type="button" class="omni-preset-card" data-preset-id="{{ p.pk }}">
+          <span class="cat">{{ p.get_category_display }}</span>
+          <span class="label">{{ p.label|truncatechars:55 }}</span>
+        </button>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if recent_queries %}
+    <div class="omni-recents">
+      <h2 style="font-size:12px;font-weight:800;margin:0 0 10px;
+                 text-transform:uppercase;letter-spacing:.06em;color:var(--muted);">
+        Recherches récentes
+      </h2>
+      {% for q in recent_queries %}
+        <a href="/omni/?query={{ q.pk }}" class="omni-recent-item">
+          <div style="width:32px;height:32px;border-radius:8px;background:var(--brand-soft);
+                      color:var(--brand);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+            <i class="fas fa-magnifying-glass" style="font-size:11px;"></i>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:700;font-size:13px;" class="truncate">{{ q.raw_input|truncatechars:70 }}</div>
+            <div style="font-size:11px;color:var(--muted);">{{ q.created_at|date:"d/m/Y · H:i" }}</div>
+          </div>
+          <span class="badge badge-{% if q.status == 'done' %}success{% elif q.status == 'failed' %}danger{% elif q.status == 'partial' %}warning{% else %}primary{% endif %}">
+            {{ q.get_status_display }}
+          </span>
+        </a>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endif %}
+
+  <!-- ═══════════════ DRAWER ALERTES ═══════════════ -->
+  <aside id="alertsDrawer" class="omni-drawer">
+    <div class="omni-drawer-header">
+      <h3><i class="fas fa-bell" style="color:var(--brand);"></i> Mes alertes</h3>
+      <button type="button" onclick="closeAlerts()" class="btn btn-secondary btn-sm">
+        <i class="fas fa-times"></i>
+      </button>
+    </div>
+    <div class="omni-drawer-body">
+      {% if alerts %}
+        {% for alert in alerts %}
+          <div class="omni-alert-item">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+              <div style="flex:1;min-width:0;">
+                <div class="name truncate">{{ alert.name }}</div>
+                <div class="meta">
+                  <span class="badge badge-{% if alert.is_active %}success{% else %}danger{% endif %}" style="font-size:9.5px;">
+                    {% if alert.is_active %}● Live{% else %}○ Off{% endif %}
+                  </span>
+                  <span><i class="fas fa-clock"></i> {{ alert.get_frequency_display }}</span>
+                  <span><i class="fas fa-paper-plane"></i> {{ alert.get_channel_display }}</span>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:8px;">
+              <form method="post" action="{% url 'OmniScopeApp:alert_test' alert.pk %}" style="display:inline;">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn btn-primary btn-xs" style="font-size:10px;padding:3px 8px;">
+                  <i class="fas fa-play"></i> Test
+                </button>
+              </form>
+              <form method="post" action="{% url 'OmniScopeApp:alert_toggle' alert.pk %}" style="display:inline;">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn btn-secondary btn-xs" style="font-size:10px;padding:3px 8px;">
+                  {% if alert.is_active %}<i class="fas fa-pause"></i>{% else %}<i class="fas fa-play"></i>{% endif %}
+                </button>
+              </form>
+              <form method="post" action="{% url 'OmniScopeApp:alert_delete' alert.pk %}"
+                    style="display:inline;" onsubmit="return confirm('Supprimer cette alerte ?');">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <button class="btn btn-secondary btn-xs" style="color:var(--danger);font-size:10px;padding:3px 8px;">
+                  <i class="fas fa-trash"></i>
+                </button>
+              </form>
+              {% if alert.source_query %}
+                <a href="/omni/?query={{ alert.source_query.pk }}" class="btn btn-secondary btn-xs"
+                   style="font-size:10px;padding:3px 8px;">
+                  <i class="fas fa-eye"></i> Voir
+                </a>
+              {% endif %}
+            </div>
+            {% if alert.notifications.all %}
+              <div style="margin-top:8px;">
+                <div style="font-size:10px;font-weight:800;text-transform:uppercase;color:var(--muted);margin-bottom:4px;">
+                  Historique ({{ alert.notifications.count }})
+                </div>
+                {% for n in alert.notifications.all|slice:":5" %}
+                  <div class="notif-item">
+                    <div style="display:flex;justify-content:space-between;">
+                      <span>{{ n.sent_at|date:"d/m H:i" }}</span>
+                      <span class="badge badge-{% if n.success %}success{% else %}danger{% endif %}" style="font-size:9px;">
+                        {% if n.success %}✓{% else %}✗{% endif %}
+                      </span>
+                    </div>
+                    <div style="color:var(--muted);">
+                      {{ n.new_findings_count }} nouveau(x)
+                      {% if n.conflicts_count %} · {{ n.conflicts_count }} conflit(s){% endif %}
+                    </div>
+                  </div>
+                {% endfor %}
+              </div>
+            {% endif %}
+          </div>
+        {% endfor %}
+      {% else %}
+        <div style="text-align:center;padding:40px 20px;color:var(--muted);">
+          <i class="fas fa-bell-slash" style="font-size:36px;opacity:.3;display:block;margin-bottom:12px;"></i>
+          <div style="font-size:14px;font-weight:700;margin-bottom:4px;">Aucune alerte</div>
+          <div style="font-size:12px;">Lancez une recherche puis créez-en une.</div>
+        </div>
+      {% endif %}
+    </div>
+  </aside>
+
+  <!-- ═══════════════ BACKDROP ═══════════════ -->
+  <div id="drawerBackdrop" class="omni-drawer-backdrop" onclick="closeAllDrawers()"></div>
+
+  <!-- ═══════════════ ALERT MODAL ═══════════════ -->
+  {% if query %}
+  <div id="alertModal" class="omni-modal">
+    <div class="omni-modal-content">
+      <form method="post" action="{% url 'OmniScopeApp:alert_create' query.pk %}">
+        {% csrf_token %}
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px;">
+          <div style="width:36px;height:36px;border-radius:10px;background:var(--brand-soft);
+                      color:var(--brand);display:flex;align-items:center;justify-content:center;">
+            <i class="fas fa-bell"></i>
+          </div>
+          <h3 style="margin:0;font-size:17px;font-weight:800;">Créer une alerte</h3>
+        </div>
+        <p style="font-size:12px;color:var(--muted);margin:0 0 16px;">
+          Surveillance automatique de cette recherche.
+        </p>
+
+        <label style="display:block;font-size:10px;font-weight:800;text-transform:uppercase;
+                      color:var(--muted);margin-bottom:5px;">Nom</label>
+        <input name="name" class="form-input"
+               value="Veille : {{ query.raw_input|truncatechars:60 }}" style="margin-bottom:12px;">
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+          <div>
+            <label style="display:block;font-size:10px;font-weight:800;text-transform:uppercase;
+                          color:var(--muted);margin-bottom:5px;">Pertinence</label>
+            <input type="number" name="min_relevance" class="form-input" value="70" min="0" max="100">
+          </div>
+          <div>
+            <label style="display:block;font-size:10px;font-weight:800;text-transform:uppercase;
+                          color:var(--muted);margin-bottom:5px;">Fiabilité</label>
+            <input type="number" name="min_reliability" class="form-input" value="60" min="0" max="100">
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+          <div>
+            <label style="display:block;font-size:10px;font-weight:800;text-transform:uppercase;
+                          color:var(--muted);margin-bottom:5px;">Fréquence</label>
+            <select name="frequency" class="form-select">
+              <option value="hourly">Horaire</option>
+              <option value="daily" selected>Quotidien</option>
+              <option value="weekly">Hebdo</option>
+              <option value="manual">Manuel</option>
+            </select>
+          </div>
+          <div>
+            <label style="display:block;font-size:10px;font-weight:800;text-transform:uppercase;
+                          color:var(--muted);margin-bottom:5px;">Canal</label>
+            <select name="channel" class="form-select">
+              <option value="inapp">In-app</option>
+              <option value="email">Email</option>
+              <option value="telegram">Telegram</option>
+              <option value="webhook">Webhook</option>
+            </select>
+          </div>
+        </div>
+
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;
+                      margin-bottom:16px;cursor:pointer;">
+          <input type="checkbox" name="only_conflicts"> Conflits uniquement
+        </label>
+
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" onclick="closeAlertModal()" class="btn btn-secondary btn-sm">
+            Annuler
+          </button>
+          <button type="submit" class="btn btn-primary btn-sm">
+            <i class="fas fa-bell"></i> Créer
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+
+{% if qctx.synthesis %}{{ qctx.synthesis|json_script:"synthesis-data" }}{% endif %}
+{% endblock %}
+
+{% block extra_body %}
+<script>
+(function() {
+  const QUERY_PK = "{{ query.pk|default:'' }}";
+  const INITIAL_STATUS = "{{ query.status|default:'' }}";
+  const HAS_QUERY = {% if query %}true{% else %}false{% endif %};
+  let polling = HAS_QUERY && (INITIAL_STATUS === 'pending' || INITIAL_STATUS === 'running');
+
+  /* ═══ Rendu Markdown (style Claude) ═══ */
+  document.addEventListener('DOMContentLoaded', () => {
+    const synEl = document.getElementById('synthesis-data');
+    const target = document.getElementById('synthesis-md');
+    if (synEl && target && window.marked && window.DOMPurify) {
+      marked.setOptions({ breaks: true, gfm: true });
+      try {
+        const raw = JSON.parse(synEl.textContent);
+        target.innerHTML = DOMPurify.sanitize(marked.parse(raw));
+      } catch (e) {
+        target.textContent = synEl.textContent;
+      }
+    }
+  });
+
+  /* ═══ Copier la réponse ═══ */
+  window.copyResponse = (btn) => {
+    const el = document.querySelector('.omni-ai-body');
+    if (!el) return;
+    const text = el.innerText;
+    navigator.clipboard.writeText(text).then(() => {
+      if (btn) {
+        const orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-check"></i> Copié';
+        setTimeout(() => { btn.innerHTML = orig; }, 1500);
+      }
+    });
+  };
+
+  /* ═══ Drawers ═══ */
+  function _openDrawer(id) {
+    document.getElementById(id).classList.add('is-open');
+    document.getElementById('drawerBackdrop').classList.add('is-open');
+  }
+  function _closeDrawer(id) {
+    document.getElementById(id).classList.remove('is-open');
+    if (!document.querySelector('.omni-drawer.is-open')) {
+      document.getElementById('drawerBackdrop').classList.remove('is-open');
+    }
+  }
+  window.openFilters = () => {
+    _openDrawer('filtersDrawer');
+    const p = new URLSearchParams(location.search); p.set('drawer', 'filters');
+    history.replaceState(null, '', '?' + p.toString());
+  };
+  window.closeFilters = () => {
+    _closeDrawer('filtersDrawer');
+    const p = new URLSearchParams(location.search); p.delete('drawer');
+    history.replaceState(null, '', p.toString() ? '?' + p.toString() : location.pathname);
+  };
+  window.openAlerts = () => {
+    _openDrawer('alertsDrawer');
+    const p = new URLSearchParams(location.search); p.set('drawer', 'alerts');
+    history.replaceState(null, '', '?' + p.toString());
+  };
+  window.closeAlerts = () => {
+    _closeDrawer('alertsDrawer');
+    const p = new URLSearchParams(location.search); p.delete('drawer');
+    history.replaceState(null, '', p.toString() ? '?' + p.toString() : location.pathname);
+  };
+  window.closeAllDrawers = () => {
+    document.querySelectorAll('.omni-drawer.is-open').forEach(d => d.classList.remove('is-open'));
+    document.getElementById('drawerBackdrop').classList.remove('is-open');
+    const p = new URLSearchParams(location.search); p.delete('drawer');
+    history.replaceState(null, '', p.toString() ? '?' + p.toString() : location.pathname);
+  };
+  window.resetFilters = () => {
+    const form = document.getElementById('omniSearchForm');
+    form.querySelectorAll('input[type="checkbox"]').forEach(cb => cb.checked = false);
+    form.querySelectorAll('input[type="text"]:not(#id_raw_input)').forEach(el => el.value = '');
+    form.querySelectorAll('input[type="date"], input[type="number"]').forEach(el => el.value = '');
+    form.querySelectorAll('select').forEach(s => s.selectedIndex = 0);
+  };
+
+  /* ═══ Modal alerte ═══ */
+  window.openAlertModal = () => {
+    const m = document.getElementById('alertModal');
+    if (m) m.classList.add('is-open');
+  };
+  window.closeAlertModal = () => {
+    const m = document.getElementById('alertModal');
+    if (m) m.classList.remove('is-open');
+  };
+
+  /* ═══ Init depuis URL ═══ */
+  const params = new URLSearchParams(location.search);
+  if (params.get('drawer') === 'filters') _openDrawer('filtersDrawer');
+  if (params.get('drawer') === 'alerts')  _openDrawer('alertsDrawer');
+
+  /* ═══ Presets ═══ */
+  document.querySelectorAll('[data-preset-id]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.presetId;
+      try {
+        const r = await fetch(`/omni/preset/${id}/`);
+        if (!r.ok) return;
+        const data = await r.json();
+        const input = document.getElementById('id_raw_input');
+        if (input && data.prompt_template) {
+          input.value = data.prompt_template;
+          input.focus();
+          input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        if (data.default_criteria) {
+          for (const [k, v] of Object.entries(data.default_criteria)) {
+            const els = document.querySelectorAll(`[name="${k}"]`);
+            if (!els.length) continue;
+            els.forEach(el => {
+              if (el.type === 'checkbox') {
+                el.checked = Array.isArray(v) ? v.includes(el.value) : !!v;
+              } else if (el.type === 'radio') {
+                el.checked = el.value === v;
+              } else if (v != null) {
+                el.value = v;
+              }
+            });
+          }
+        }
+      } catch (e) { /* silent */ }
+    });
+  });
+
+  /* ═══ Polling statut ═══ */
+  async function pollStatus() {
+    if (!polling) return;
+    try {
+      const r = await fetch(`/omni/query/${QUERY_PK}/status/`, { cache: 'no-store' });
+      const data = await r.json();
+      const total = data.subtasks.length;
+      const done = data.subtasks.filter(st =>
+        ['success','partial','failed','blocked','timeout','not_found'].includes(st.status)
+      ).length;
+      const pct = total ? Math.round(100 * done / total) : (data.status === 'done' ? 100 : 0);
+
+      const fillEl = document.getElementById('progressFill');
+      const pctEl  = document.getElementById('progressPct');
+      const engEl  = document.getElementById('progressEngines');
+      const findEl = document.getElementById('progressFindings');
+      if (fillEl) fillEl.style.width = pct + '%';
+      if (pctEl)  pctEl.textContent = pct + '%';
+      if (engEl)  engEl.innerHTML = `<i class="fas fa-cog"></i> ${done}/${total} moteurs`;
+      if (findEl) findEl.innerHTML = `<i class="fas fa-lightbulb"></i> ${data.findings_count || 0} finding(s)`;
+
+      const isTerminal = ['done','failed','partial'].includes(data.status);
+      if (isTerminal) {
+        polling = false;
+        const titleEl = document.getElementById('progressTitle');
+        if (titleEl) {
+          titleEl.textContent =
+            data.status === 'done'    ? '✓ Analyse terminée' :
+            data.status === 'partial' ? '⚠ Analyse partielle' :
+                                        '✗ Analyse échouée';
+        }
+        setTimeout(() => location.reload(), 1200);
+        return;
+      }
+      setTimeout(pollStatus, 2000);
+    } catch (e) {
+      setTimeout(pollStatus, 4000);
+    }
+  }
+  if (polling) pollStatus();
+})();
+</script>
+{% endblock %}

@@ -11,7 +11,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from .forms import SearchQueryForm
-from .models import Fact, Finding, PresetQuestion, SearchQuery
+from .models import Alert, PresetQuestion, SearchQuery
 from .rate_limit import check_rate_limit
 from .tasks import run_search
 
@@ -32,14 +32,113 @@ def _encrypt_db_target(raw):
     return raw
 
 
+# ═══════════════════════════════════════════════════════════════════
+#  CONTEXTE PARTAGÉ (page unifiée)
+# ═══════════════════════════════════════════════════════════════════
+
+def _load_query_context(query):
+    """Charge tout le contexte d'une SearchQuery en un seul appel."""
+    findings = list(query.findings.prefetch_related("sources"))
+    facts = list(query.facts.all())
+    conflicts = [f for f in facts if f.is_conflict]
+
+    by_category = {}
+    for f in findings:
+        cat = f.category or "autre"
+        by_category[cat] = by_category.get(cat, 0) + 1
+
+    by_source = {}
+    for f in findings:
+        for s in f.sources.all()[:3]:
+            d = urlparse(s.url or "").netloc or "(local)"
+            by_source[d] = by_source.get(d, 0) + 1
+
+    chart_data = {
+        "by_category": by_category,
+        "by_source": by_source,
+        "score_buckets": {
+            "high": sum(1 for f in findings if f.relevance_score >= 75),
+            "mid":  sum(1 for f in findings if 50 <= f.relevance_score < 75),
+            "low":  sum(1 for f in findings if f.relevance_score < 50),
+        },
+    }
+
+    subtasks = list(query.subtasks.all())
+    success_count = sum(1 for st in subtasks if st.status == "success")
+    kpis = {
+        "findings": len(findings),
+        "conflicts": len(conflicts),
+        "facts": len(facts),
+        "sources": success_count,
+        "blocked": sum(1 for st in subtasks if st.status == "blocked"),
+        "failed": sum(1 for st in subtasks if st.status == "failed"),
+        "coverage": round(100 * success_count / len(subtasks), 1) if subtasks else 0,
+    }
+
+    coverage = {
+        "blocked": [
+            {"target": st.target, "engine": st.engine, "error": st.error_message}
+            for st in subtasks if st.status == "blocked"
+        ],
+        "partial": [
+            {"target": st.target, "engine": st.engine}
+            for st in subtasks if st.status == "partial"
+        ],
+        "failed": [
+            {"target": st.target, "engine": st.engine, "error": st.error_message}
+            for st in subtasks if st.status == "failed"
+        ],
+    }
+
+    return {
+        "findings": findings,
+        "facts": facts,
+        "conflicts": conflicts,
+        "synthesis": (query.strategy or {}).get("synthesis", ""),
+        "kpis": kpis,
+        "coverage": coverage,
+        "chart_data": chart_data,   # dict → json_script côté template
+        "subtasks": subtasks,
+    }
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  PAGE UNIFIÉE — saisie + résultats + alertes
+# ═══════════════════════════════════════════════════════════════════
+
 @login_required
 def search_home(request):
-    from .models import PresetQuestion
-    recent = SearchQuery.objects.filter(user=request.user)[:10]
-    presets = PresetQuestion.objects.filter(is_active=True).order_by("category", "order", "label")
-    return render(request, "OmniScopeApp/search_home.html", {
+    """Vue unifiée : idle (presets + récents) ou actif (?query=<pk>)."""
+    query = None
+    qctx = None
+
+    query_id = request.GET.get("query")
+    if query_id:
+        try:
+            query = SearchQuery.objects.get(pk=query_id, user=request.user)
+            qctx = _load_query_context(query)
+        except Exception:
+            # UUID invalide, requête inexistante ou appartenant à un autre user
+            query = None
+            qctx = None
+
+    recent = SearchQuery.objects.filter(user=request.user)[:20]
+    alerts = (
+        Alert.objects.filter(user=request.user)
+        .prefetch_related("notifications")
+        .order_by("-created_at")[:30]
+    )
+    presets = (
+        PresetQuestion.objects.filter(is_active=True)
+        .order_by("category", "order", "label")
+    )
+
+    return render(request, "OmniScopeApp/omni_home.html", {
         "form": SearchQueryForm(),
+        "query": query,
+        "qctx": qctx,
         "recent_queries": recent,
+        "alerts": alerts,
         "presets": presets,
     })
 
@@ -47,7 +146,7 @@ def search_home(request):
 @login_required
 @require_http_methods(["POST"])
 def submit_search(request):
-    # Rate limit
+    """Crée la SearchQuery et redirige vers la page unifiée."""
     rl = getattr(settings, "OMNI_RATE_LIMIT", {}).get("submit_search", (10, 60))
     ok, msg = check_rate_limit(request, "submit_search", *rl)
     if not ok:
@@ -59,10 +158,9 @@ def submit_search(request):
     if not form.is_valid():
         if is_ajax:
             return JsonResponse({"errors": form.errors}, status=400)
-        return render(request, "OmniScopeApp/search_home.html", {
-            "form": form,
-            "recent_queries": SearchQuery.objects.filter(user=request.user)[:10],
-        }, status=400)
+        messages.error(request, "Formulaire invalide.")
+        current_q = request.POST.get("current_query") or ""
+        return redirect(f"/omni/?query={current_q}" if current_q else "/omni/")
 
     query = form.save(commit=False)
     query.user = request.user
@@ -74,11 +172,23 @@ def submit_search(request):
     if is_ajax:
         return JsonResponse({
             "query_id": str(query.pk),
-            "redirect": f"/omni/query/{query.pk}/",
+            "redirect": f"/omni/?query={query.pk}",
         })
-    messages.success(request, "Recherche lancée.")
-    return redirect("OmniScopeApp:query_detail", pk=query.pk)
 
+    messages.success(request, "Recherche lancée.")
+    return redirect(f"/omni/?query={query.pk}")
+
+
+@login_required
+def query_detail(request, pk):
+    """Redirige vers la page unifiée (compat anciens liens)."""
+    get_object_or_404(SearchQuery, pk=pk, user=request.user)
+    return redirect(f"/omni/?query={pk}")
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  UTILITAIRES
+# ═══════════════════════════════════════════════════════════════════
 
 @login_required
 def preset_detail(request, pk):
@@ -109,72 +219,9 @@ def metrics_view(request):
         return HttpResponse("# prometheus_client absent\n", content_type="text/plain")
 
 
-@login_required
-def query_detail(request, pk):
-    query = get_object_or_404(SearchQuery, pk=pk, user=request.user)
-    findings = list(query.findings.all())
-    facts = list(query.facts.all())
-    conflicts = [f for f in facts if f.is_conflict]
-
-    # Chart data — utilise Finding.category (B2 corrigé)
-    by_category = {}
-    for f in findings:
-        cat = f.category or "autre"
-        by_category[cat] = by_category.get(cat, 0) + 1
-
-    by_source = {}
-    for f in findings:
-        for s in f.sources.all()[:3]:
-            d = urlparse(s.url or "").netloc or "(local)"
-            by_source[d] = by_source.get(d, 0) + 1
-
-    chart_data = {
-        "by_category": by_category,
-        "by_source": by_source,
-        "score_buckets": {
-            "high": sum(1 for f in findings if f.relevance_score >= 75),
-            "mid": sum(1 for f in findings if 50 <= f.relevance_score < 75),
-            "low": sum(1 for f in findings if f.relevance_score < 50),
-        },
-    }
-
-    subtasks = list(query.subtasks.all())
-    kpis = {
-        "findings": len(findings),
-        "conflicts": len(conflicts),
-        "facts": len(facts),
-        "sources": sum(1 for st in subtasks if st.status == "success"),
-        "blocked": sum(1 for st in subtasks if st.status == "blocked"),
-        "failed": sum(1 for st in subtasks if st.status == "failed"),
-        "coverage": round(
-            100 * sum(1 for st in subtasks if st.status == "success") / len(subtasks),
-            1,
-        ) if subtasks else 0,
-    }
-
-    coverage = {
-        "blocked": [{"target": st.target, "engine": st.engine,
-                     "error": st.error_message}
-                    for st in subtasks if st.status == "blocked"],
-        "partial": [{"target": st.target, "engine": st.engine}
-                    for st in subtasks if st.status == "partial"],
-        "failed": [{"target": st.target, "engine": st.engine,
-                    "error": st.error_message}
-                   for st in subtasks if st.status == "failed"],
-    }
-
-    return render(request, "OmniScopeApp/query_detail.html", {
-        "query": query,
-        "subtasks": subtasks,
-        "findings": findings,
-        "facts": facts,
-        "conflicts": conflicts,
-        "synthesis": (query.strategy or {}).get("synthesis", ""),
-        "kpis": kpis,
-        "coverage": coverage,
-        "chart_data": json.dumps(chart_data, ensure_ascii=False),
-    })
-
+# ═══════════════════════════════════════════════════════════════════
+#  API JSON (polling + side panel)
+# ═══════════════════════════════════════════════════════════════════
 
 @login_required
 def query_status(request, pk):
@@ -196,7 +243,7 @@ def query_status(request, pk):
 def query_findings(request, pk):
     query = get_object_or_404(SearchQuery, pk=pk, user=request.user)
     payload = []
-    for f in query.findings.all():
+    for f in query.findings.prefetch_related("sources"):
         payload.append({
             "id": str(f.pk), "title": f.title, "summary": f.summary,
             "category": f.category,
@@ -206,6 +253,7 @@ def query_findings(request, pk):
             "confidence": f.confidence,
             "confidence_color": f.confidence_color,
             "is_conflict": f.is_conflict,
+            "job_posting": (f.evidence or {}).get("job_posting"),
             "sources": [{"url": s.url, "title": s.title}
                         for s in f.sources.all()[:5]],
         })
@@ -215,7 +263,9 @@ def query_findings(request, pk):
 @login_required
 def query_coverage(request, pk):
     query = get_object_or_404(SearchQuery, pk=pk, user=request.user)
-    subtasks = list(query.subtasks.values("engine", "status", "target", "error_message"))
+    subtasks = list(query.subtasks.values(
+        "engine", "status", "target", "error_message",
+    ))
     blocked = [s for s in subtasks if s["status"] == "blocked"]
     partial = [s for s in subtasks if s["status"] == "partial"]
     failed = [s for s in subtasks if s["status"] == "failed"]
@@ -239,9 +289,12 @@ def query_coverage(request, pk):
     })
 
 
+# ═══════════════════════════════════════════════════════════════════
+#  EXPORTS (JSON / CSV / MD / PDF)
+# ═══════════════════════════════════════════════════════════════════
+
 @login_required
 def query_export(request, pk):
-    # Rate limit export
     rl = getattr(settings, "OMNI_RATE_LIMIT", {}).get("export", (20, 60))
     ok, msg = check_rate_limit(request, "export", *rl)
     if not ok:
@@ -249,8 +302,10 @@ def query_export(request, pk):
 
     query = get_object_or_404(SearchQuery, pk=pk, user=request.user)
     fmt = request.GET.get("format", "json").lower()
-    findings = list(query.findings.all())
+    findings = list(query.findings.prefetch_related("sources"))
     facts = list(query.facts.all())
+    conflicts = [f for f in facts if f.is_conflict]
+    synthesis = (query.strategy or {}).get("synthesis", "")
 
     if fmt == "json":
         data = {
@@ -261,7 +316,8 @@ def query_export(request, pk):
                  "relevance": f.relevance_score, "reliability": f.reliability_score,
                  "availability": f.availability_score, "confidence": f.confidence,
                  "is_conflict": f.is_conflict,
-                 "sources": [{"url": s.url, "title": s.title} for s in f.sources.all()]}
+                 "sources": [{"url": s.url, "title": s.title}
+                             for s in f.sources.all()]}
                 for f in findings
             ],
             "facts": [
@@ -281,17 +337,23 @@ def query_export(request, pk):
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(["Type", "Titre/Entité", "Catégorie", "Attribut", "Valeur",
-                    "Confiance", "Pertinence", "Fiabilité", "Dispo", "Conflit", "Sources"])
+                    "Confiance", "Pertinence", "Fiabilité", "Dispo",
+                    "Conflit", "Sources"])
         for f in findings:
-            w.writerow(["finding", f.title, f.category, "", f.summary, f.confidence,
-                        f.relevance_score, f.reliability_score, f.availability_score,
-                        "oui" if f.is_conflict else "non",
-                        " | ".join(s.url for s in f.sources.all()[:3])])
+            w.writerow([
+                "finding", f.title, f.category, "", f.summary, f.confidence,
+                f.relevance_score, f.reliability_score, f.availability_score,
+                "oui" if f.is_conflict else "non",
+                " | ".join(s.url for s in f.sources.all()[:3]),
+            ])
         for fa in facts:
-            w.writerow(["fact", fa.entity, "", fa.attribute, fa.value,
-                        fa.confidence, "", "", "",
-                        "oui" if fa.is_conflict else "non", ""])
-        resp = HttpResponse(buf.getvalue(), content_type="text/csv; charset=utf-8")
+            w.writerow([
+                "fact", fa.entity, "", fa.attribute, fa.value,
+                fa.confidence, "", "", "",
+                "oui" if fa.is_conflict else "non", "",
+            ])
+        resp = HttpResponse(buf.getvalue(),
+                            content_type="text/csv; charset=utf-8")
         resp["Content-Disposition"] = f'attachment; filename="omni-{pk}.csv"'
         return resp
 
@@ -299,10 +361,10 @@ def query_export(request, pk):
         lines = [f"# Rapport OmniScope — {query.raw_input}", ""]
         lines.append(f"*Généré le {query.created_at}*")
         lines.append("")
-        if (query.strategy or {}).get("synthesis"):
+        if synthesis:
             lines.append("## Synthèse")
             lines.append("")
-            lines.append(query.strategy["synthesis"])
+            lines.append(synthesis)
             lines.append("")
         lines.append("## Résultats")
         lines.append("")
@@ -329,51 +391,66 @@ def query_export(request, pk):
         return resp
 
     if fmt == "pdf":
+        ctx = {
+            "query": query,
+            "findings": findings,
+            "facts": facts,
+            "conflicts": conflicts,
+            "synthesis": synthesis,
+        }
         try:
             from weasyprint import HTML
-            html = render(request, "OmniScopeApp/query_report_pdf.html", {
-                "query": query, "findings": findings,
-                "facts": facts, "conflicts": [f for f in facts if f.is_conflict],
-            }).content.decode("utf-8")
+            html = render(
+                request, "OmniScopeApp/query_report_pdf.html", ctx,
+            ).content.decode("utf-8")
             pdf = HTML(string=html).write_pdf()
             resp = HttpResponse(pdf, content_type="application/pdf")
             resp["Content-Disposition"] = f'attachment; filename="omni-{pk}.pdf"'
             return resp
         except Exception as e:
+            import traceback
+            import logging
+            logging.getLogger(__name__).exception("PDF export failed")
             if settings.DEBUG:
-                return HttpResponse(f"PDF error: {e}", status=500)
-            return render(request, "OmniScopeApp/query_report_pdf.html", {
-                "query": query, "findings": findings,
-                "facts": facts, "conflicts": [f for f in facts if f.is_conflict],
-            })
+                return HttpResponse(
+                    f"PDF error: {type(e).__name__}: {e}\n\n"
+                    f"{traceback.format_exc()}",
+                    content_type="text/plain; charset=utf-8", status=500,
+                )
+            return render(
+                request, "OmniScopeApp/query_report_pdf.html", ctx,
+            )
 
     return JsonResponse({"error": "format non supporté"}, status=400)
 
 
 # ═══════════════════════════════════════════════════════════════════
-#  ALERTES — CRUD
+#  ALERTES — CRUD (ouverture dans le drawer de la page unifiée)
 # ═══════════════════════════════════════════════════════════════════
+
+def _alerts_redirect(request, fallback="/omni/?drawer=alerts"):
+    """Respecte `next` si fourni (avec check de sécurité), sinon drawer."""
+    nxt = request.POST.get("next") or request.GET.get("next")
+    if nxt and nxt.startswith("/") and not nxt.startswith("//"):
+        return redirect(nxt)
+    return redirect(fallback)
+
 
 @login_required
 def alerts_home(request):
-    from .models import Alert
-    alerts = Alert.objects.filter(user=request.user).order_by("-created_at")
-    return render(request, "OmniScopeApp/alerts_home.html", {
-        "alerts": alerts,
-    })
+    """Redirige vers le drawer des alertes sur la page unifiée."""
+    return redirect("/omni/?drawer=alerts")
 
 
 @login_required
 @require_http_methods(["POST"])
 def alert_create(request, pk):
-    """Crée une alerte depuis une SearchQuery existante."""
-    from .models import Alert
     query = get_object_or_404(SearchQuery, pk=pk, user=request.user)
     try:
         alert = Alert.objects.create(
             user=request.user,
             source_query=query,
-            name=request.POST.get("name", f"Veille : {query.raw_input[:60]}"),
+            name=request.POST.get("name") or f"Veille : {query.raw_input[:60]}",
             criteria=query.criteria,
             min_relevance=float(request.POST.get("min_relevance", 70)),
             min_reliability=float(request.POST.get("min_reliability", 60)),
@@ -389,50 +466,47 @@ def alert_create(request, pk):
         messages.success(request, f"Alerte « {alert.name} » créée.")
     except Exception as e:
         messages.error(request, f"Erreur : {e}")
-    return redirect("OmniScopeApp:alerts_home")
+    return redirect(f"/omni/?query={pk}&drawer=alerts")
 
 
 @login_required
 def alert_detail(request, pk):
-    from .models import Alert
-    alert = get_object_or_404(Alert, pk=pk, user=request.user)
-    return render(request, "OmniScopeApp/alert_detail.html", {
-        "alert": alert,
-        "notifications": alert.notifications.all()[:50],
-    })
+    """Redirige vers la page unifiée avec le drawer ouvert (compat)."""
+    get_object_or_404(Alert, pk=pk, user=request.user)
+    return redirect(f"/omni/?drawer=alerts&alert={pk}")
 
 
 @login_required
 @require_http_methods(["POST"])
 def alert_toggle(request, pk):
-    from .models import Alert
     alert = get_object_or_404(Alert, pk=pk, user=request.user)
     alert.is_active = not alert.is_active
     alert.save(update_fields=["is_active"])
-    messages.success(request, "Alerte " + ("activée" if alert.is_active else "désactivée"))
-    return redirect("OmniScopeApp:alerts_home")
+    messages.success(
+        request, "Alerte " + ("activée" if alert.is_active else "désactivée")
+    )
+    return _alerts_redirect(request)
 
 
 @login_required
 @require_http_methods(["POST"])
 def alert_delete(request, pk):
-    from .models import Alert
     alert = get_object_or_404(Alert, pk=pk, user=request.user)
     alert.delete()
     messages.success(request, "Alerte supprimée")
-    return redirect("OmniScopeApp:alerts_home")
+    return _alerts_redirect(request)
 
 
 @login_required
 @require_http_methods(["POST"])
 def alert_test(request, pk):
-    """Déclenche immédiatement la vérification d'une alerte (debug)."""
-    from .models import Alert
     from .alerts_task import run_alert
     alert = get_object_or_404(Alert, pk=pk, user=request.user)
     try:
         run_alert.apply_async(args=[str(alert.pk)])
-        messages.success(request, "Test lancé — vérifiez vos notifications dans 1-2 min.")
+        messages.success(
+            request, "Test lancé — vérifiez vos notifications dans 1-2 min."
+        )
     except Exception as e:
         messages.error(request, f"Erreur : {e}")
-    return redirect("OmniScopeApp:alert_detail", pk=alert.pk)
+    return _alerts_redirect(request)

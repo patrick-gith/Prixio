@@ -36,7 +36,7 @@ th, td { border-bottom: 0.5pt solid #e6ebf1; padding: 4pt 6pt; text-align: left;
     <h3>{{ f.title }}</h3>
     <span class="badge {% if f.confidence == 'high' %}high{% elif f.confidence == 'medium' %}mid{% else %}low{% endif %}">{{ f.get_confidence_display }}</span>
     <span class="scores">Pertinence {{ f.relevance_score|floatformat:0 }} · Fiabilité {{ f.reliability_score|floatformat:0 }} · Dispo {{ f.availability_score|floatformat:0 }}</span>
-    <p>{{ f.summary|truncatechars:400 }}</p>
+    <p>{{ f.summary }}</p>
     <div class="src">
       {% for s in f.sources.all|slice:":3" %}→ {{ s.url }}<br>{% endfor %}
     </div>

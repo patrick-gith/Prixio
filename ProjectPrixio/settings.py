@@ -314,6 +314,14 @@ CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = REDIS_URL
 # Compat Celery 6.0 — évite le warning de dépréciation
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+
+# Garantie at-least-once : si un worker meurt mid-task (SIGKILL), la tâche
+# est redelivrée aux autres workers après `visibility_timeout` secondes.
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    "visibility_timeout": 3600,   # 1h
+    "fanout_prefix": True,
+    "fanout_patterns": True,
+}
 # Format des messages
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
@@ -340,10 +348,24 @@ CELERY_WORKER_CONCURRENCY = int(os.environ.get("CELERY_CONCURRENCY", "2"))
 
 # Files d'attente : on sépare batch (lourd) et collect (léger)
 CELERY_TASK_DEFAULT_QUEUE = "default"
+
+# Routage EXPLICITE des tâches vers leurs queues (le décorateur `queue=`
+# sur @shared_task n'est pas toujours respecté par send_task en Celery 5.4).
+CELERY_TASK_ROUTES = {
+    'OmniScopeApp.tasks.run_subtask':               {'queue': 'batch'},
+    'OmniScopeApp.tasks.run_search':                {'queue': 'collect'},
+    'OmniScopeApp.tasks.aggregate_findings':        {'queue': 'collect'},
+    'OmniScopeApp.tasks.extract_entities_and_facts': {'queue': 'rag'},
+    'OmniScopeApp.tasks.synthesize_findings':       {'queue': 'rag'},
+    'OmniScopeApp.alerts_task.check_alerts':        {'queue': 'collect'},
+    'OmniScopeApp.alerts_task.run_alert':           {'queue': 'collect'},
+    'OmniScopeApp.health_tasks.retry_stuck_subtasks': {'queue': 'collect'},
+}
 CELERY_TASK_QUEUES = {
     "default": {"exchange": "default", "routing_key": "default"},
     "batch":   {"exchange": "batch",   "routing_key": "batch"},
     "collect": {"exchange": "collect", "routing_key": "collect"},
+    "rag":     {"exchange": "rag",     "routing_key": "rag"},
 }
 
 # Retry par défaut
@@ -364,7 +386,7 @@ CELERY_FLOWER_BASIC_AUTH = os.environ.get("FLOWER_BASIC_AUTH", "")  # "user:pass
 # CELERY — Worker state
 # ==========================================================
 # Nécessaire pour Celery 5.4+ : sinon AttributeError sur `worker_state_db`
-CELERY_WORKER_STATE_DB = os.environ.get("CELERY_WORKER_STATE_DB", "")
+# CELERY_WORKER_STATE_DB — laissé non défini (chaîne vide = crash Celery 5.4+)
 # ==========================================================
 # SALESBOT (ComeUp Sales Intelligence)
 # ==========================================================

@@ -125,7 +125,7 @@ RUN printf '%s\n' \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
     libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
-    libxrandr2 libgbm1 libasound2t64 libxshmfence1 \
+    libxrandr2 libgbm1 libasound2 libxshmfence1 \
     && rm -rf /var/lib/apt/lists/*
 
 # ─── Playwright Chromium — install to a path readable by runtime user ───
@@ -155,6 +155,6 @@ RUN DJANGO_SECRET_KEY=build-only-not-used-at-runtime \
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD curl -fsS http://localhost:8000/healthz/ || exit 1
+    CMD curl -fsS http://localhost:8000/omni/healthz/ || exit 1
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

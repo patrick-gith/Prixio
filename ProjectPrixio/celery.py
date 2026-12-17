@@ -20,6 +20,10 @@ app.config_from_object("django.conf:settings", namespace="CELERY")
 # Auto-découvre les tasks.py dans chaque app installée
 app.autodiscover_tasks()
 
+# Le fichier alerts_task.py n'est pas nommé tasks.py → autodiscover ne le trouve pas.
+# On l'enregistre explicitement pour que check_alerts / run_alert soient reconnues.
+app.autodiscover_tasks(["OmniScopeApp"], related_name="alerts_task")
+
 
 @app.task(bind=True, ignore_result=True)
 def debug_task(self):

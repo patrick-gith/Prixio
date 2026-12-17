@@ -21,6 +21,19 @@ def enrich_record(rec):
         md.update(extract_tables(html))
         md.update(extract_structured_metadata(html))
         md.update(extract_images(html))
+        # Multi-strategy job posting (LinkedIn API → DOM → OG)
+        try:
+            from .job_extractor import extract_job_posting_from_metadata
+            md["_raw_html"] = html
+            job = extract_job_posting_from_metadata(md, url=rec.url)
+            md.pop("_raw_html", None)
+            if job:
+                md["job_posting"] = job
+                logger.info("job_posting via %s: %s @ %s",
+                            job.get("_source"), job.get("job_title"),
+                            (job.get("company") or {}).get("name"))
+        except Exception as e:
+            logger.warning("job_extractor failed: %s", e)
     else:
         md["tables"] = []
         md["images"] = []

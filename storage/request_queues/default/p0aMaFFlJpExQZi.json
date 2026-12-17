@@ -1,0 +1,23 @@
+{
+  "id": "p0aMaFFlJpExQZi",
+  "unique_key": "https://arxiv.org/abs/1706.03762",
+  "order_no": null,
+  "handled_at": "2026-12-16 13:11:44.389994+00:00",
+  "request": {
+    "url": "https://arxiv.org/abs/1706.03762",
+    "method": "GET",
+    "headers": {},
+    "payload": null,
+    "user_data": {
+      "__crawlee": {
+        "state": 3
+      }
+    },
+    "retry_count": 0,
+    "no_retry": false,
+    "loaded_url": "https://arxiv.org/abs/1706.03762",
+    "handled_at": "2026-12-16 13:11:44.389994+00:00",
+    "unique_key": "https://arxiv.org/abs/1706.03762",
+    "id": "p0aMaFFlJpExQZi"
+  }
+}

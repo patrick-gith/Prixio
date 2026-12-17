@@ -135,3 +135,6 @@ browserforge==1.2.3
 w3lib==2.1.2
 Twisted==24.7.0
 pdfminer.six==20231228
+
+# httpx — utilisé par tous les engines OmniScope (api, arxiv, crawlee, db…)
+httpx==0.28.1

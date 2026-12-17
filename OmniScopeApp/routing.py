@@ -5,6 +5,42 @@ from urllib.parse import urlparse
 from .models import DomainKnowledge
 
 
+
+# ═══════════════════════════════════════════════════════════════════
+#  Domaines connus comme hostiles (anti-bot agressif, JS-only, etc.)
+#  → protégés même si DomainKnowledge est vide (premier hit).
+# ═══════════════════════════════════════════════════════════════════
+KNOWN_PROTECTED_DOMAINS = {
+    "linkedin.com", "www.linkedin.com",
+    "twitter.com", "x.com", "www.twitter.com",
+    "instagram.com", "www.instagram.com",
+    "facebook.com", "www.facebook.com",
+    "amazon.com", "www.amazon.com",
+    "glassdoor.com", "www.glassdoor.com",
+    "indeed.com", "www.indeed.com",
+    "crunchbase.com", "www.crunchbase.com",
+    "g2.com", "www.g2.com",
+    "pinterest.com", "www.pinterest.com",
+    "reddit.com", "www.reddit.com",
+    "tiktok.com", "www.tiktok.com",
+    "youtube.com", "www.youtube.com",
+    "google.com", "www.google.com",
+}
+
+def _is_known_protected(domain):
+    """True si le domaine (ou son parent) est dans la liste hard-coded."""
+    if not domain:
+        return False
+    d = domain.lower().strip()
+    if d.startswith("www."):
+        d = d[4:]
+    # match direct ou suffixe (ex: "fr.linkedin.com" → "linkedin.com")
+    for known in KNOWN_PROTECTED_DOMAINS:
+        if d == known or d.endswith("." + known.lstrip("www.")):
+            return True
+    return False
+
+
 class Intent:
     def __init__(self, kind, target, keywords=None, is_ai_oriented=False, encrypted=False):
         self.kind = kind
@@ -162,12 +198,19 @@ def decide(intent, criteria=None):
             ))
             return decisions
 
-    # Domaine protégé → furtivité
-    if dk and dk.protected_score >= 0.6:
+    # Domaine protégé (seed hard-coded OU DomainKnowledge >= 0.6) → furtivité
+    protected_score = dk.protected_score if dk else 0.0
+    if _is_known_protected(domain) and protected_score < 0.6:
+        # Seed hard-coded sur Linkedin, Twitter, etc. → forcer furtivité
+        protected_score = 0.85
+        if dk:
+            dk.protected_score = max(dk.protected_score, 0.85)
+            dk.save(update_fields=["protected_score"])
+    if protected_score >= 0.6:
         decisions.append(Decision(
             "stealth", first_target,
             {"escalation": ["curl_cffi", "playwright", "ai_agent"]},
-            f"Domaine protégé ({dk.protected_score:.2f}) → furtivité",
+            f"Domaine protégé ({protected_score:.2f}) → furtivité",
         ))
         return decisions
 

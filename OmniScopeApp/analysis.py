@@ -10,6 +10,81 @@ from .models import DomainAuthority, Fact, FactSource
 logger = logging.getLogger(__name__)
 
 
+
+
+# ═══════════════════════════════════════════════════════════════════
+#  EXTRACTION TEXTE LISIBLE (strip HTML + titres structurés)
+# ═══════════════════════════════════════════════════════════════════
+
+def readable_text(rec):
+    """Retourne le texte lisible d'un SourceRecord.
+
+    - format="html" → BeautifulSoup strip (retire script/style/nav/header/footer)
+    - autres formats (json, markdown, text) → tel quel
+    - raw_content vide + raw_ref → fallback S3 (read_content)
+    """
+    import re
+    content = rec.raw_content or ""
+    if not content and rec.raw_ref:
+        try:
+            from .storage import read_content
+            content = read_content(rec.raw_ref)
+        except Exception:
+            pass
+    if not content:
+        return ""
+
+    fmt = (rec.format or "").lower()
+    if fmt == "html":
+        try:
+            from bs4 import BeautifulSoup
+            soup = BeautifulSoup(content, "html.parser")
+            for tag in soup(["script", "style", "nav", "footer",
+                             "header", "aside", "noscript"]):
+                tag.decompose()
+            text = soup.get_text(separator=" ", strip=True)
+            text = re.sub(r"\s+", " ", text).strip()
+            # Retire les phrases boilerplate typiques (FR/EN)
+            boilerplate = [
+                "Passer au contenu principal", "Skip to main content",
+                "Postuler", "Apply now", "Save job",
+                "il y a 1 jour", "il y a 2 jours", "il y a 3 jours",
+                "Sign in", "Se connecter", "Join now", "S'inscrire",
+            ]
+            for phrase in boilerplate:
+                text = text.replace(phrase, "")
+            text = re.sub(r"\s+", " ", text).strip()
+            return text
+        except ImportError:
+            pass
+    return content
+
+
+def extract_title(rec, text=""):
+    """Extrait le meilleur titre disponible.
+
+    Ordre de priorité : rec.title → og:title → JSON-LD name → 1ère ligne → URL
+    """
+    if rec.title and rec.title.strip():
+        return rec.title.strip()[:200]
+
+    md = rec.metadata or {}
+    og = md.get("open_graph") or {}
+    if og.get("og:title"):
+        return str(og["og:title"]).strip()[:200]
+
+    for blob in md.get("json_ld") or []:
+        if isinstance(blob, dict) and blob.get("name"):
+            return str(blob["name"]).strip()[:200]
+
+    if text:
+        first_line = text.split("\n", 1)[0].strip()
+        if 10 < len(first_line) < 200:
+            return first_line
+
+    return (rec.url or "Résultat")[:200]
+
+
 # ═══════════════════════════════════════════════════════════════════
 #  LLM CLIENT
 # ═══════════════════════════════════════════════════════════════════
@@ -31,30 +106,93 @@ def _llm_client():
     return openai.OpenAI(**kwargs)
 
 
+# Taille d'un chunk envoyé au LLM (6 KB = ~1500 tokens, laisse ~4k tokens
+# pour le prompt système + la réponse JSON)
+_LLM_CHUNK_SIZE = 6000
+_LLM_CHUNK_OVERLAP = 200
+_LLM_MAX_CHUNKS = 15    # cap dur : 15 chunks × 6 KB = 90 KB (Groq free 8000 TPM)
+
+
+def _llm_extract_single(client, model, focus, content):
+    """Un appel LLM sur un chunk de contenu."""
+    prompt = (
+        "Extract structured facts from the following text. "
+        'Output JSON {"facts": [{"entity","attribute","value","confidence"}]}. '
+        f"Focus: {focus}.\n\nTEXT:\n{content}\n\nJSON:"
+    )
+    resp = client.chat.completions.create(
+        model=model,
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0,
+        response_format={"type": "json_object"},
+    )
+    data = json.loads(resp.choices[0].message.content)
+    facts = data.get("facts", data) if isinstance(data, dict) else data
+    return facts if isinstance(facts, list) else []
+
+
 def _llm_extract(content, keywords):
+    """Extrait des facts depuis le contenu, en chunkant si > 6 KB.
+
+    Pour un contenu de 1 MB : ~170 chunks → ~170 appels Groq.
+    Rate limit Groq free : 30 req/min → ~6 min pour 1 MB.
+    Cap dur : _LLM_MAX_CHUNKS (=3 MB de contenu traité par source).
+    """
     client = _llm_client()
     if not client:
         return []
     from django.conf import settings
     model = getattr(settings, "LLM_MODEL", "gpt-4o-mini")
     focus = ", ".join(keywords[:8]) if keywords else "all factual claims"
-    prompt = (
-        "Extract structured facts from the following text. "
-        'Output JSON {"facts": [{"entity","attribute","value","confidence"}]}. '
-        f"Focus: {focus}.\n\nTEXT:\n{content[:6000]}\n\nJSON:"
+
+    # Contenu court → 1 seul appel (pas de chunking)
+    if len(content) <= _LLM_CHUNK_SIZE:
+        try:
+            return _llm_extract_single(client, model, focus, content)
+        except Exception as e:
+            logger.warning("LLM extraction failed: %s", e)
+            return []
+
+    # Contenu long → chunking
+    all_facts = []
+    total_chunks = min(
+        _LLM_MAX_CHUNKS,
+        (len(content) + _LLM_CHUNK_SIZE - _LLM_CHUNK_OVERLAP - 1)
+        // (_LLM_CHUNK_SIZE - _LLM_CHUNK_OVERLAP),
     )
-    try:
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0,
-            response_format={"type": "json_object"},
-        )
-        data = json.loads(resp.choices[0].message.content)
-        return data.get("facts", data) if isinstance(data, dict) else data
-    except Exception as e:
-        logger.warning("LLM extraction failed: %s", e)
-        return []
+    failed_chunks = 0
+    for idx in range(total_chunks):
+        start = idx * (_LLM_CHUNK_SIZE - _LLM_CHUNK_OVERLAP)
+        chunk = content[start:start + _LLM_CHUNK_SIZE]
+        if not chunk.strip():
+            continue
+        try:
+            facts = _llm_extract_single(client, model, focus, chunk)
+            all_facts.extend(facts)
+        except Exception as e:
+            failed_chunks += 1
+            logger.warning(
+                "LLM extraction failed on chunk %d/%d: %s",
+                idx + 1, total_chunks, e,
+            )
+            # Rate limit → backoff exponentiel (2s, 4s, 8s, 16s max)
+            err_str = str(e)
+            if "429" in err_str or "rate" in err_str.lower() or "tokens" in err_str.lower():
+                import time
+                wait = min(16, 2 ** min(failed_chunks, 4))
+                logger.info("Groq rate limit — sleep %ds avant retry", wait)
+                time.sleep(wait)
+            continue
+        # Throttle doux entre chunks (évite 429)
+        if idx < total_chunks - 1:
+            import time
+            time.sleep(0.1)
+
+    logger.info(
+        "LLM extraction: %d chunks → %d facts (failed=%d)",
+        total_chunks, len(all_facts), failed_chunks,
+    )
+    return all_facts
 
 
 def _regex_extract(content):
@@ -109,7 +247,7 @@ def extract_facts_from_record(rec):
                 "confidence": 0.8,
             })
 
-    for f in raw_facts[:60]:
+    for f in raw_facts[:2000]:  # was 60 — full extraction
         if not isinstance(f, dict):
             continue
         entity = str(f.get("entity", "")).strip()[:255]
@@ -123,11 +261,11 @@ def extract_facts_from_record(rec):
             confidence = 0.5
         fact = Fact.objects.create(
             query=query, entity=entity, attribute=attribute,
-            value=value[:2000], confidence=confidence,
+            value=value, confidence=confidence,  # full value
         )
         FactSource.objects.get_or_create(
             fact=fact, source=rec,
-            defaults={"snippet": (content or "")[:300]},
+            defaults={"snippet": (content or "")[:10000]},  # 10 KB snippet
         )
 
     detect_conflicts(query)
@@ -328,16 +466,16 @@ def compute_authority(domain):
 # ═══════════════════════════════════════════════════════════════════
 
 def summarize_query(query):
-    findings = list(query.findings.all()[:20])
-    facts = list(query.facts.filter(is_conflict=False)[:30])
-    conflicts = list(query.facts.filter(is_conflict=True)[:10])
+    findings = list(query.findings.all())  # all findings
+    facts = list(query.facts.filter(is_conflict=False)[:200])  # 200 facts
+    conflicts = list(query.facts.filter(is_conflict=True))  # all conflicts
 
     if not findings and not facts:
         return
 
     findings_block = "\n".join(
         f"- [{i+1}] {f.title} (score {f.relevance_score:.0f}/100) : "
-        f"{(f.summary or '')[:200]}"
+        f"{(f.summary or '')[:500]}"
         for i, f in enumerate(findings)
     )
     facts_block = "\n".join(
